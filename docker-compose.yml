@@ -49,9 +49,8 @@ services:
       PROPOSTE_GIORNO: "${PROPOSTE_GIORNO:-20}"
       PROPOSTE_IN_ATTESA: "${PROPOSTE_IN_ATTESA:-30}"
       QUARANTENA_MAX_MB: "${QUARANTENA_MAX_MB:-600}"
-      ACCESS_TEAM: "${ACCESS_TEAM:-}"
-      ACCESS_AUD: "${ACCESS_AUD:-}"
-      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ACCESSO: "${ACCESSO:-no}"
+      RICHIESTE_IN_ATTESA: "${RICHIESTE_IN_ATTESA:-30}"
     volumes:
       - ./manuali:/manuali:ro
       - ./aggiunti:/aggiunti:ro
@@ -81,8 +80,8 @@ services:
     container_name: condominio-uscita
     command: ["python", "/srv/proxy/uscita.py"]
     environment:
-      # Allowlist per client (IP statici sulla rete "uscita"). ACCESS_TEAM vuoto viene ignorato.
-      ALLOWLIST_CLIENT: "10.27.42.11=api.anthropic.com,challenges.cloudflare.com,${ACCESS_TEAM:-};10.27.42.12=database.clamav.net"
+      # Allowlist per client (IP statici sulla rete "uscita").
+      ALLOWLIST_CLIENT: "10.27.42.11=api.anthropic.com,challenges.cloudflare.com;10.27.42.12=database.clamav.net"
     tmpfs:
       - /tmp:size=1m,mode=1777,noexec,nosuid,nodev
     healthcheck:

@@ -5,7 +5,8 @@ Rotte:  GET /            pagina con elenco manuali e modulo domande
         GET /manuali/<id>.pdf
         POST /api/domanda
         GET /proponi, POST /api/proposta        (solo con PROPOSTE=si)
-        /admin, /admin/api/..., /admin/anteprima (solo con Cloudflare Access configurato)
+        GET /entra, /invito, /api/io; POST /api/esci, /api/richiesta, /api/passkey/...  (solo con ACCESSO=si)
+        /admin, /admin/api/..., /admin/anteprima (solo con ACCESSO=si, solo amministratori)
         GET /salute
 Tutto il resto: 404. Metodi non previsti: 405.
 """
@@ -27,11 +28,12 @@ from pathlib import Path
 import anthropic
 
 from . import config as cfgmod
-from .accesso import VerificaAccess
 from .ia import nuovo_client, rispondi, stima_token_in
 from .limiti import Limitatore
+from .passkey import Accesso
 from .proposte import Proposte
 from .quarantena import NOTA_MAX, TITOLO_MAX
+from .utenti import INTERNO_MAX, NOME_MAX
 from .ricerca import apri, cerca, parole_chiave
 from .spesa import Spesa, TettoRaggiunto
 
@@ -70,7 +72,7 @@ def intestazioni_sicurezza(turnstile: bool) -> list[tuple[str, str]]:
     ]
 
 
-class App(Proposte):
+class App(Proposte, Accesso):
     def __init__(self, c: cfgmod.Config, api_key: str):
         self.c = c
         self.client = nuovo_client(api_key, c.proxy_uscita)
@@ -82,6 +84,7 @@ class App(Proposte):
             "/static/app.js": ((STATICI / "app.js").read_bytes(), "text/javascript; charset=utf-8"),
             "/static/proponi.js": ((STATICI / "proponi.js").read_bytes(), "text/javascript; charset=utf-8"),
             "/static/admin.js": ((STATICI / "admin.js").read_bytes(), "text/javascript; charset=utf-8"),
+            "/static/entra.js": ((STATICI / "entra.js").read_bytes(), "text/javascript; charset=utf-8"),
             "/favicon.svg": ((STATICI / "icona.svg").read_bytes(), "image/svg+xml"),
         }
         # Versione dal contenuto (?v=...): a ogni modifica cambia l'URL, così né Cloudflare né il
@@ -89,9 +92,9 @@ class App(Proposte):
         self.versione = {k: hashlib.sha256(v[0]).hexdigest()[:12] for k, v in self.statici.items()}
         self.apri_url = urllib.request.build_opener(
             urllib.request.ProxyHandler({"https": c.proxy_uscita} if c.proxy_uscita else {}))
-        self.access = (VerificaAccess(c.access_team, c.access_aud, c.admin_email, self.apri_url)
-                       if c.access_team else None)
         self._init_proposte(Limitatore)
+        if c.accesso:
+            self._init_accesso(Limitatore)
         self._lock_indice = threading.Lock()
         self._controllato = 0.0
         self._carica_indice()   # all'avvio un errore ferma il servizio (fail closed)
@@ -114,6 +117,8 @@ class App(Proposte):
         self.pagina_html = self._pagina().encode()
         self.pagina_proponi = self._pagina_proponi().encode()
         self.pagina_admin = self._pagina_admin().encode()
+        self.pagina_entra = self._pagina_entra().encode()
+        self.pagina_invito = self._pagina_invito().encode()
         self._firma_indice = (st.st_ino, st.st_mtime_ns, st.st_size)
 
     def _forse_ricarica(self) -> None:
@@ -182,8 +187,12 @@ class App(Proposte):
                 if metodo != "POST":
                     return self._405(start, "POST")
                 return self._proposta(environ, start)
-            if self.access is not None and (percorso == "/admin" or percorso.startswith("/admin/")):
-                return self._admin(environ, start, metodo, percorso)
+            if self.c.accesso:
+                if percorso == "/admin" or percorso.startswith("/admin/"):
+                    return self._admin(environ, start, metodo, percorso)
+                r = self._rotte_accesso(environ, start, metodo, percorso)
+                if r is not None:
+                    return r
             return self._rispondi(start, "404 Not Found", b"Non trovato", "text/plain; charset=utf-8")
         except Exception:
             log.exception("errore interno")
@@ -192,6 +201,33 @@ class App(Proposte):
     def _405(self, start, consentiti: str):
         return self._rispondi(start, "405 Method Not Allowed", b"Metodo non consentito",
                               "text/plain; charset=utf-8", extra=[("Allow", consentiti)])
+
+    def _admin(self, environ, start, metodo: str, percorso: str):
+        u = self.utente_di(environ)
+        if u is None or u.ruolo != "admin":
+            if percorso in ("/admin", "/admin/") and metodo in ("GET", "HEAD"):
+                # pagina: si rimanda all'accesso (il cookie è SameSite=Strict, da un link esterno non arriva)
+                return self._rispondi(start, "303 See Other", b"", "text/plain; charset=utf-8",
+                                      extra=[("Location", "/entra")])
+            log.warning("accesso a /admin negato")
+            return self._rispondi(start, "403 Forbidden", b"Accesso negato.", "text/plain; charset=utf-8")
+        if percorso in ("/admin", "/admin/"):
+            if metodo not in ("GET", "HEAD"):
+                return self._405(start, "GET, HEAD")
+            return self._rispondi(start, "200 OK", self.pagina_admin, "text/html; charset=utf-8")
+        if percorso == "/admin/api/utenti":
+            if metodo != "GET":
+                return self._405(start, "GET")
+            return self._admin_utenti(environ, start, u)
+        if percorso == "/admin/api/utente":
+            if metodo != "POST":
+                return self._405(start, "POST")
+            return self._admin_utente(environ, start, u)
+        if self.c.proposte:
+            r = self._admin_proposte(environ, start, metodo, percorso)
+            if r is not None:
+                return r
+        return self._rispondi(start, "404 Not Found", b"Non trovato", "text/plain; charset=utf-8")
 
     def _invia_pdf(self, start, p: Path, mid: str, solo_testa: bool, cache: str = "public, max-age=86400"):
         dim = p.stat().st_size
@@ -344,10 +380,15 @@ class App(Proposte):
                         "quarantena fino al controllo (al massimo 30 giorni), il file originale viene "
                         "cancellato dopo la pulizia e quelli non approvati vengono eliminati."
                         if self.c.proposte else "")
+            accesso = (" Chi chiede l'accesso all'area dei condomini indica nome e interno: li vede solo "
+                       "l'amministratore, per riconoscerlo; le richieste non approvate vengono cancellate dopo "
+                       "30 giorni. Dopo l'accesso il sito usa un solo cookie tecnico di sessione. La passkey "
+                       "(impronta o volto) resta sul telefono: al sito arriva solo una chiave pubblica."
+                       if self.c.accesso else "")
             privacy = f"""<footer class="piede"><div class="contenitore">
 <p><strong>Privacy.</strong> La domanda e le pagine di manuale pertinenti vengono inviate ad Anthropic
 (il fornitore dell'intelligenza artificiale) per preparare la risposta: non scriva nomi, numeri di
-telefono o altri dati personali. Il servizio non conserva le domande né l'indirizzo IP.{proposte}</p>
+telefono o altri dati personali. Il servizio non conserva le domande né l'indirizzo IP.{proposte}{accesso}</p>
 <p>Le risposte sono preparate automaticamente e possono contenere errori: in caso di dubbio controlli
 la pagina del manuale indicata o chieda a un tecnico. I manuali sono dei rispettivi costruttori e sono
 condivisi per uso dei condomini.</p>
@@ -368,6 +409,7 @@ condivisi per uso dei condomini.</p>
 <header class="testata"><div class="contenitore testata-riga">
 <a class="marchio" href="/"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14"/><path d="M14 34 32 18l18 16v16H38V38H26v12H14z"/></svg>
 <span class="testata-nome">Assistente impianti di casa</span></a>
+{'<a class="testata-accesso" href="/entra">Area condòmini</a>' if self.c.accesso else ""}
 </div></header>
 <main class="contenitore" id="principale">
 {corpo}
@@ -438,14 +480,83 @@ potrebbe diventare pubblico.</p>
         return self._cornice("Proponga un manuale", corpo, "/static/proponi.js")
 
     def _pagina_admin(self) -> str:
-        corpo = """<section class="eroe">
-<p class="indietro"><a href="/">← Torna al sito</a></p>
-<h1>Proposte da controllare</h1>
-<p class="intro">Apra l'anteprima della versione ripulita prima di approvare: è esattamente il file che
+        proposte = ("""<section class="sezione-admin" aria-labelledby="titolo-proposte">
+<h2 id="titolo-proposte">Proposte di manuali</h2>
+<p class="nota">Apra l'anteprima della versione ripulita prima di approvare: è esattamente il file che
 verrà pubblicato.</p>
+<div id="admin" aria-live="polite"><p class="attesa">Carico le proposte…</p></div>
+</section>""" if self.c.proposte else "")
+        corpo = f"""<section class="eroe">
+<p class="indietro"><a href="/entra">← Area condòmini</a></p>
+<h1>Amministrazione</h1>
 </section>
-<div id="admin" aria-live="polite"><p class="attesa">Carico le proposte…</p></div>"""
-        return self._cornice("Amministrazione proposte", corpo, "/static/admin.js", piede=False)
+<section class="sezione-admin" aria-labelledby="titolo-condomini">
+<h2 id="titolo-condomini">Condòmini</h2>
+<p class="nota">Approvi solo chi riconosce. Il link di accesso vale 48 ore e una sola volta: lo mandi
+alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
+<div id="condomini" aria-live="polite"><p class="attesa">Carico i condòmini…</p></div>
+<details class="scheda aggiungi"><summary>Aggiungi un condòmino senza richiesta</summary>
+<form id="nuovo" autocomplete="off" novalidate>
+<div class="campo"><label for="nuovo-nome">Nome e cognome</label>
+<input type="text" id="nuovo-nome" maxlength="{NOME_MAX}" required></div>
+<div class="campo"><label for="nuovo-interno">Interno</label>
+<input type="text" id="nuovo-interno" maxlength="{INTERNO_MAX}" required></div>
+<button type="submit" class="principale">Crea il link di accesso</button>
+</form></details>
+</section>
+{proposte}"""
+        return self._cornice("Amministrazione", corpo, "/static/admin.js", piede=False)
+
+    def _pagina_entra(self) -> str:
+        corpo = f"""<section class="eroe">
+<p class="indietro"><a href="/">← Torna all'aiuto</a></p>
+<h1>Area condòmini</h1>
+<p class="intro">Si entra con l'impronta o il volto, come per sbloccare il telefono. Niente password.</p>
+</section>
+<div class="griglia">
+<div class="colonna-principale">
+<section class="scheda" id="dentro" hidden aria-labelledby="titolo-dentro">
+<h2 id="titolo-dentro">Ha effettuato l'accesso</h2>
+<p id="chi"></p>
+<p id="vai-admin" hidden><a class="collegamento-freccia" href="/admin">Amministrazione</a></p>
+<button type="button" id="esci" class="neutro">Esci</button>
+</section>
+<section class="scheda" id="fuori" hidden aria-labelledby="titolo-entra">
+<h2 id="titolo-entra">Entri</h2>
+<button type="button" id="entra" class="principale">Entra con impronta o volto</button>
+<div id="esito-entra" aria-live="polite"></div>
+</section>
+</div>
+<aside class="colonna-laterale">
+<section class="scheda" id="chiedi" hidden aria-labelledby="titolo-chiedi">
+<h2 id="titolo-chiedi">Non ha ancora l'accesso?</h2>
+<p class="nota">Lo chieda qui: l'amministratore controlla e le manda un link per attivarlo.</p>
+<form id="richiesta" autocomplete="off" novalidate>
+<div class="campo"><label for="nome">Nome e cognome</label>
+<input type="text" id="nome" name="nome" maxlength="{NOME_MAX}" required autocomplete="name"></div>
+<div class="campo"><label for="interno">Interno</label>
+<input type="text" id="interno" name="interno" maxlength="{INTERNO_MAX}" required
+ placeholder="Per esempio: scala B, interno 4"></div>
+{self._widget("richiesta")}
+<button type="submit" class="principale">Chiedi l'accesso</button>
+</form>
+<div id="esito-richiesta" aria-live="polite"></div>
+</section>
+</aside>
+</div>"""
+        return self._cornice("Area condòmini", corpo, "/static/entra.js")
+
+    def _pagina_invito(self) -> str:
+        corpo = """<section class="eroe">
+<h1>Attivi il suo accesso</h1>
+<p class="intro" id="saluto">Un tocco e il telefono le chiederà l'impronta o il volto. Da quel momento
+entrerà così, senza password.</p>
+</section>
+<section class="scheda" id="invito" aria-live="polite">
+<button type="button" id="crea" class="principale">Attiva con impronta o volto</button>
+<div id="esito-invito"></div>
+</section>"""
+        return self._cornice("Attivi il suo accesso", corpo, "/static/entra.js")
 
     def _pagina(self) -> str:
         e = html.escape

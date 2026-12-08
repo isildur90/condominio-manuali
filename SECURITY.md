@@ -24,7 +24,11 @@ sociale, attacchi all'infrastruttura di terzi (Cloudflare, Anthropic).
   rete (ClamAV, qpdf, poppler con tetti di tempo/CPU/memoria), ripuliti, e pubblicati solo come copia
   ripulita dopo l'approvazione manuale. L'originale viene cancellato.
 - Il contenuto dei PDF è trattato come dato non fidato: l'AI non ha strumenti, quindi non può agire.
-- `/admin` richiede Cloudflare Access e, nell'app, un JWT di Access valido con email ammessa.
+- Area condòmini e `/admin`: solo passkey WebAuthn (verifica dell'utente obbligatoria, EdDSA/ES256),
+  inviti monouso creati dall'amministratore, sessioni con cookie `__Host-` `Secure` `HttpOnly`
+  `SameSite=Strict`; nel database solo impronte SHA-256 di inviti e sessioni. Il primo amministratore
+  si crea solo dal server.
 - Nessun container ha accesso diretto a Internet o alla rete locale: si esce solo tramite un proxy
   con allowlist per container che rifiuta indirizzi non pubblici.
-- Nessun dato personale viene registrato (né domande, né IP, né titoli o note delle proposte).
+- Nessun dato personale nei log (né domande, né IP, né titoli o note delle proposte, né nomi).
+  Nome e interno di chi chiede l'accesso stanno solo nel database dell'area condòmini.

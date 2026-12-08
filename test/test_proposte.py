@@ -1,10 +1,8 @@
-"""Test delle proposte (caricamento pubblico in quarantena) e di /admin (Cloudflare Access simulato).
+"""Test delle proposte (caricamento pubblico in quarantena) e della loro approvazione da /admin.
 Girano nell'immagine del sito; senza indice/PDF locali o senza le dipendenze vengono saltati."""
-import io
 import json
 import os
 import tempfile
-import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -13,28 +11,14 @@ from unittest import mock
 from test.test_web import PRONTO, RADICE, chiama
 
 try:
-    import jwt
-    from cryptography.hazmat.primitives.asymmetric import rsa
     import anthropic  # noqa: F401
+    import webauthn  # noqa: F401
     DIPENDENZE = True
 except ImportError:
     DIPENDENZE = False
 
 ORIGINE = "https://condominio.example.org"
 PDF = b"%PDF-1.4\n" + b"0" * 2000 + b"\n%%EOF\n"
-TEAM = "prova.cloudflareaccess.com"
-AUD = "a" * 64
-
-
-class FintoApri:
-    """Sostituisce l'opener verso Internet: restituisce le chiavi pubbliche di prova."""
-    def __init__(self, jwks: dict):
-        self.jwks, self.chiamate = jwks, 0
-
-    def open(self, url, timeout=None):
-        self.chiamate += 1
-        assert url == f"https://{TEAM}/cdn-cgi/access/certs"
-        return io.BytesIO(json.dumps(self.jwks).encode())
 
 
 @unittest.skipUnless(PRONTO and DIPENDENZE, "indice/PDF locali o dipendenze assenti")
@@ -48,20 +32,20 @@ class TestProposte(unittest.TestCase):
             (t / "q" / c).mkdir(parents=True)
         (t / "aggiunti").mkdir()
         self.q = t / "q"
-        self.chiave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.chiave.public_key()))
-        jwk.update(kid="k1", use="sig", alg="RS256")
         env = {"ORIGINE_PUBBLICA": ORIGINE, "TURNSTILE": "no", "SVILUPPO": "1",
                "CARTELLA_MANUALI": str(RADICE / "manuali"), "INDICE": str(RADICE / "indice" / "indice.sqlite"),
                "DB_USO": str(t / "uso.sqlite"), "PROXY_FIDATO": "172.48.0.2",
                "PROPOSTE": "si", "QUARANTENA": str(self.q), "CARTELLA_AGGIUNTI": str(t / "aggiunti"),
                "MAX_PDF_MB": "1", "PROPOSTE_IN_ATTESA": "5", "LIMITE_IP_10MIN": "3",
-               "ACCESS_TEAM": TEAM, "ACCESS_AUD": AUD, "ADMIN_EMAIL": "admin@example.org"}
+               "ACCESSO": "si", "DB_UTENTI": str(t / "utenti.sqlite")}
         self.patch_env = mock.patch.dict(os.environ, env, clear=False)
         self.patch_env.start()
         self.app = web.App(config.carica(), "chiave-finta-di-test")
-        self.apri = FintoApri({"keys": [jwk]})
-        self.app.access.apri_url = self.apri
+        u = self.app.utenti
+        id_ = u.crea("Amministratore", "A1", "admin")
+        self.sessione = u.registra_passkey(u.invita(id_), id_, b"passkey-di-prova", b"chiave", 0)
+        c = u.crea("Condomino", "B2")
+        self.sessione_condomino = u.registra_passkey(u.invita(c), c, b"altra-passkey", b"chiave", 0)
 
     def tearDown(self):
         self.patch_env.stop()
@@ -137,39 +121,24 @@ class TestProposte(unittest.TestCase):
         self.assertIn("default-src 'none'", h["Content-Security-Policy"])
 
     # ───────────── /admin ─────────────
-    def token(self, **cambi):
-        dati = {"aud": [AUD], "iss": f"https://{TEAM}", "email": "Admin@Example.org",
-                "iat": int(time.time()), "exp": int(time.time()) + 600}
-        dati.update(cambi)
-        return jwt.encode(dati, self.chiave, algorithm="RS256", headers={"kid": "k1"})
-
-    def admin(self, percorso, token=None, metodo="GET", corpo=b"", extra=None):
-        h = {"HTTP_CF_ACCESS_JWT_ASSERTION": token if token is not None else self.token()}
+    def admin(self, percorso, sessione=None, metodo="GET", corpo=b"", extra=None):
+        h = {"HTTP_COOKIE": f"__Host-sessione={self.sessione if sessione is None else sessione}"}
         h.update(extra or {})
         return chiama(self.app, metodo, percorso, corpo, h)
 
-    def test_admin_richiede_access_valido(self):
+    def test_admin_solo_amministratori(self):
         self.assertEqual(self.admin("/admin/api/stato")[0], "200 OK")
-        self.assertEqual(self.admin("/admin", token="")[0], "403 Forbidden")
-        self.assertEqual(self.admin("/admin", token=self.token(aud=["b" * 64]))[0], "403 Forbidden")
-        self.assertEqual(self.admin("/admin", token=self.token(iss="https://altro.cloudflareaccess.com"))[0],
-                         "403 Forbidden")
-        self.assertEqual(self.admin("/admin", token=self.token(email="altro@example.org"))[0], "403 Forbidden")
-        self.assertEqual(self.admin("/admin", token=self.token(exp=int(time.time()) - 3600))[0], "403 Forbidden")
-        altra = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        falso = jwt.encode({"aud": [AUD], "iss": f"https://{TEAM}", "email": "admin@example.org",
-                            "iat": int(time.time()), "exp": int(time.time()) + 600},
-                           altra, algorithm="RS256", headers={"kid": "k1"})
-        self.assertEqual(self.admin("/admin", token=falso)[0], "403 Forbidden")
-        # chiave sconosciuta: si riscarica al più una volta al minuto
-        prima = self.apri.chiamate
-        for _ in range(5):
-            self.admin("/admin", token=jwt.encode({"aud": [AUD]}, altra, algorithm="RS256", headers={"kid": "zz"}))
-        self.assertLessEqual(self.apri.chiamate - prima, 1)
+        self.assertEqual(self.admin("/admin")[0], "200 OK")
+        self.assertEqual(self.admin("/admin/api/stato", sessione="")[0], "403 Forbidden")
+        self.assertEqual(self.admin("/admin/api/stato", sessione="b" * 43)[0], "403 Forbidden")
+        self.assertEqual(self.admin("/admin/api/stato", sessione=self.sessione_condomino)[0], "403 Forbidden")
+        self.assertEqual(self.admin("/admin", sessione=self.sessione_condomino)[0], "303 See Other")
 
-    def test_admin_spento_senza_access(self):
-        self.app.access = None
-        self.assertEqual(chiama(self.app, "GET", "/admin")[0], "404 Not Found")
+    def test_admin_spento_senza_accesso(self):
+        with mock.patch.dict(os.environ, {"ACCESSO": "no"}):
+            from app import config
+            app = self.web.App(config.carica(), "x")
+        self.assertEqual(chiama(app, "GET", "/admin")[0], "404 Not Found")
 
     def esito_pronto(self, id_="0" * 32):
         (self.q / "esiti" / f"{id_}.pdf").write_bytes(PDF)
@@ -189,7 +158,7 @@ class TestProposte(unittest.TestCase):
         self.assertEqual([p["id"] for p in stato["pronti"]], [id_])
         s, h, b = self.admin(f"/admin/anteprima/{id_}.pdf")
         self.assertEqual((s, b), ("200 OK", PDF))
-        self.assertEqual(h["Cache-Control"], "no-store")
+        self.assertEqual(h["Cache-Control"], "private, no-store")
         self.assertEqual(self.decidi({"id": id_, "azione": "approva", "titolo": "Forno", "gruppo": "X"},
                                      origine="https://altro.example")[0], "403 Forbidden")
         self.assertEqual(self.decidi({"id": "../../x", "azione": "approva"})[0], "400 Bad Request")

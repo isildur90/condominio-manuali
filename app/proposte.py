@@ -1,4 +1,4 @@
-"""Proposte di nuovi manuali (pubblico) e approvazione (/admin dietro Cloudflare Access).
+"""Proposte di nuovi manuali (pubblico) e approvazione (/admin, solo amministratori con passkey).
 
 Il sito NON apre né analizza i PDF: controlla solo che la richiesta sia lecita (Origin, Turnstile,
 limiti, dimensione, firma «%PDF-») e salva il file in quarantena con un nome casuale. Antivirus,
@@ -170,14 +170,9 @@ class Proposte:
                              "kb": byte // 1024}))
 
     # ───────────── /admin ─────────────
-    def _admin(self, environ, start, metodo: str, percorso: str):
-        if self.access.email(environ.get("HTTP_CF_ACCESS_JWT_ASSERTION", "")) is None:
-            log.warning("accesso a /admin negato")
-            return self._rispondi(start, "403 Forbidden", b"Accesso negato.", "text/plain; charset=utf-8")
-        if percorso in ("/admin", "/admin/"):
-            if metodo not in ("GET", "HEAD"):
-                return self._405(start, "GET, HEAD")
-            return self._rispondi(start, "200 OK", self.pagina_admin, "text/html; charset=utf-8")
+    def _admin_proposte(self, environ, start, metodo: str, percorso: str):
+        """Rotte /admin delle proposte; chi chiama ha già verificato che sia un amministratore.
+        None se il percorso non è delle proposte."""
         if percorso == "/admin/api/stato":
             if metodo != "GET":
                 return self._405(start, "GET")
@@ -190,8 +185,8 @@ class Proposte:
         if m and metodo in ("GET", "HEAD"):
             p = self.q_esiti / f"{m.group(1)}.pdf"
             if p.is_file():
-                return self._invia_pdf(start, p, m.group(1), metodo == "HEAD", cache="no-store")
-        return self._rispondi(start, "404 Not Found", b"Non trovato", "text/plain; charset=utf-8")
+                return self._invia_pdf(start, p, m.group(1), metodo == "HEAD", cache="private, no-store")
+        return None
 
     def _catalogo_aggiunti(self) -> list[dict]:
         try:

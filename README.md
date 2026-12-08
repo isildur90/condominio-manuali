@@ -26,8 +26,7 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
 - **Il container pubblico non analizza PDF**: l'indice si costruisce fuori (`strumenti/`) e viene
   montato in sola lettura.
 - **Uscita verso Internet solo tramite un proxy con allowlist per container** (`proxy/uscita.py`):
-  il sito raggiunge solo `api.anthropic.com`, `challenges.cloudflare.com` e il dominio di
-  Cloudflare Access; l'aggiornatore delle firme antivirus solo `database.clamav.net`; tutti sulla
+  il sito raggiunge solo `api.anthropic.com` e `challenges.cloudflare.com`; l'aggiornatore delle firme antivirus solo `database.clamav.net`; tutti sulla
   443 e mai verso indirizzi non pubblici. Analizzatore e antivirus non hanno alcuna uscita.
 
 ## Proposte di nuovi manuali
@@ -36,7 +35,7 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
 /proponi ──► sito: Origin, Turnstile, limiti, max 30 MB, «%PDF-» ──► quarantena/arrivi (nome casuale)
          ──► analizzatore (senza rete): ClamAV → cifrato? pagine? → pulizia qpdf + verifica
              → ClamAV sulla copia ripulita → quarantena/esiti (l'originale viene cancellato)
-         ──► /admin (Cloudflare Access + verifica del JWT nell'app): anteprima, approva / rifiuta
+         ──► /admin (solo amministratori, con passkey): anteprima, approva / rifiuta
          ──► analizzatore: pubblica in aggiunti/, ricostruisce l'indice; il sito lo ricarica da solo
 ```
 
@@ -44,8 +43,33 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
   `analisi`, senza rete, con tetti di tempo, CPU e memoria per ogni comando.
 - Viene pubblicata **solo la copia ripulita**, mai il file originale.
 - Proposte non decise entro 30 giorni e scarti dopo 7 giorni vengono cancellati.
-- `/admin` è doppiamente protetto: Cloudflare Access davanti e, nell'app, verifica della firma del
-  JWT di Access (chiavi del team, `aud`, `iss`, scadenza, email ammessa). Senza configurazione è spento.
+- `/admin` è riservato agli amministratori collegati con passkey (vedi sotto). Con `ACCESSO=no` è spento.
+
+## Area condòmini (passkey)
+
+```
+/entra    ──► «Chiedi l'accesso»: nome e interno (Turnstile, limiti) ──► richiesta in attesa
+/admin    ──► l'amministratore approva chi riconosce ──► link monouso /invito#<codice> (48 ore) + QR
+/invito   ──► il telefono crea la passkey (impronta o volto) ──► sessione
+/entra    ──► «Entra con impronta o volto»: un tocco, niente password né email
+```
+
+- **Niente password e niente email**: solo passkey WebAuthn con verifica dell'utente obbligatoria
+  (impronta, volto o PIN del telefono), chiave residente, algoritmi EdDSA ed ES256, nessuna
+  attestazione (nessuna chiamata verso l'esterno).
+- Il codice d'invito sta nel frammento dell'URL (`#…`): non finisce nei log né nel Referer; vale una
+  sola volta e viene consumato solo quando la passkey è stata verificata.
+- Nel database (`dati/utenti.sqlite`) ci sono solo **impronte SHA-256** di inviti e sessioni, e le
+  chiavi pubbliche delle passkey: una copia del database non permette di entrare.
+- Sessione: cookie `__Host-sessione` (`Secure`, `HttpOnly`, `SameSite=Strict`), valore casuale da 256
+  bit. Condòmini: scade dopo 7 giorni di inattività e comunque dopo 30. Amministratori: 30 minuti di
+  inattività, 12 ore al massimo. Sospendere, eliminare o bloccare i dispositivi chiude subito le sessioni.
+- Telefono nuovo o perso: dall'amministrazione «Blocca i dispositivi» e/o «Nuovo link».
+- **Primo amministratore** (o recupero se l'amministratore perde il telefono), solo dal server:
+  `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"` stampa un link
+  valido 30 minuti. `… python -m app.utenti elenco` e `… invito <id>` per gli altri casi.
+- Per proteggere nuove pagine riservate basta `self.utente_di(environ)`: restituisce l'utente
+  collegato (attivo) o `None`. I contenuti riservati vanno serviti con `Cache-Control: private, no-store`.
 
 ## Struttura
 
@@ -84,8 +108,9 @@ pubblicati: se una compare, il file viene scartato.
    Facoltativo: `segreti/parole_vietate` (parole da non pubblicare mai, una per riga).
 4. Rete edge dedicata: `docker network create --internal --subnet <EDGE_SUBNET> edge_condominio`,
    collegata al reverse proxy con IP statico `.2` (= `PROXY_FIDATO`).
-5. Per le proposte: `PROPOSTE=si` e, per `/admin`, un'applicazione Cloudflare Access sul percorso
-   `/admin` (solo l'email dell'amministratore) con `ACCESS_TEAM`, `ACCESS_AUD`, `ADMIN_EMAIL` in `.env`.
+5. Per l'area condòmini e `/admin`: `ACCESSO=si`, poi il primo amministratore con
+   `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"`.
+   Per le proposte: `PROPOSTE=si`.
 6. `docker compose up -d --build`. Al primo avvio l'analizzatore ricostruisce l'indice da
    `manuali/` + `aggiunti/`, e l'aggiornatore scarica le firme antivirus (alcuni minuti).
 

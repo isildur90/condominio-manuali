@@ -1,7 +1,7 @@
 # Da validare con `caddy validate` prima del reload.
 #
-# Nelle opzioni GLOBALI dell'edge: log di errore senza intestazioni né IP (le intestazioni di /admin
-# contengono il JWT di Cloudflare Access; gli IP sono dati personali).
+# Nelle opzioni GLOBALI dell'edge: log di errore senza intestazioni né IP (le intestazioni contengono
+# il cookie di sessione dell'area condòmini; gli IP sono dati personali).
 #	log default {
 #		exclude http.log.error
 #	}

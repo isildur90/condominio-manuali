@@ -4,7 +4,7 @@ FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd3190
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 COPY requirements.txt /srv/requirements.txt
 RUN pip install --root-user-action=ignore --require-hashes --only-binary=:all: -r /srv/requirements.txt \
- && python -c "import anthropic, gunicorn" \
+ && python -c "import anthropic, gunicorn, webauthn, segno" \
  && (pip uninstall -y --root-user-action=ignore pip setuptools wheel || true)
 COPY gunicorn.conf.py /srv/
 COPY app /srv/app

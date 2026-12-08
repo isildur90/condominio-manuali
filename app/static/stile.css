@@ -78,6 +78,9 @@ svg { flex: none; }
 .logo path { fill: var(--su-accento); }
 .testata-nome { font-weight: 650; font-size: .95rem; color: var(--tenue); }
 .marchio:hover .testata-nome { color: var(--testo); }
+.testata-accesso { margin-left: auto; font-weight: 650; font-size: .95rem; padding: .5rem .2rem;
+                   min-height: 2.75rem; display: inline-flex; align-items: center; white-space: nowrap; }
+@media (max-width: 26rem) { .testata-nome { font-size: .82rem; line-height: 1.25; } }
 
 /* ───────── apertura ───────── */
 .eroe { padding: clamp(1.5rem, 5vw, 3rem) 0 clamp(1.25rem, 3vw, 2rem); max-width: 44rem; }
@@ -286,7 +289,24 @@ progress[hidden] { display: none; }
 .proponi-invito a { font-weight: 650; }
 
 .blocco-admin { margin-bottom: 2rem; }
-.blocco-admin h2 { display: flex; align-items: center; gap: .6rem; }
+.blocco-admin h2, .blocco-admin h3 { display: flex; align-items: center; gap: .6rem; }
+.sezione-admin { margin-bottom: 2.5rem; }
+.sezione-admin > h2 { font-size: 1.4rem; }
+.elenco-admin li > .azioni { flex: 1 1 100%; order: 4; }
+button.principale.piccolo { min-height: 2.5rem; padding: .3rem .9rem; font-size: .9rem; width: auto; min-width: 0; margin-top: 0; }
+button.neutro {
+  min-height: 3rem; padding: .6rem 1.2rem; font-weight: 650; color: var(--accento);
+  background: transparent; border: 2px solid var(--accento); border-radius: var(--raggio-piccolo);
+}
+button.neutro:hover { background: var(--accento-tenue); }
+button.neutro.piccolo { min-height: 2.5rem; padding: .3rem .9rem; font-size: .9rem; }
+.invito-creato { margin-bottom: 1.5rem; display: grid; gap: .8rem; justify-items: start; }
+.invito-creato input { width: 100%; }
+.qr { width: min(16rem, 70vw); height: auto; border-radius: var(--raggio-piccolo); }
+.aggiungi summary { cursor: pointer; font-weight: 650; min-height: 2.75rem; display: flex; align-items: center; }
+.aggiungi form { margin-top: 1rem; }
+#dentro p, #chi { margin: 0 0 1rem; }
+#esito-entra:not(:empty), #esito-richiesta:not(:empty), #esito-invito:not(:empty) { margin-top: 1rem; }
 .proposta { margin-bottom: 1rem; }
 .proposta h3 { font-size: 1.1rem; margin-bottom: .3rem; overflow-wrap: anywhere; }
 .nota-proponente { margin: .75rem 0; padding: .6rem .9rem; border-left: 4px solid var(--bordo);

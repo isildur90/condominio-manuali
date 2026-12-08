@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,10 +57,11 @@ class Config:
     proposte_giorno: int
     proposte_in_attesa: int
     quarantena_max_byte: int
-    # /admin dietro Cloudflare Access: attivo solo se team, aud ed email sono tutti impostati
-    access_team: str | None
-    access_aud: str | None
-    admin_email: frozenset[str]
+    # accesso dei condòmini con passkey (e /admin per gli amministratori): spento se ACCESSO=no
+    accesso: bool
+    db_utenti: Path
+    rp_id: str                      # dominio delle passkey = hostname di ORIGINE_PUBBLICA
+    richieste_in_attesa: int
 
 
 def carica() -> Config:
@@ -79,11 +81,14 @@ def carica() -> Config:
         raise SystemExit("PROPOSTE deve essere 'si' o 'no'")
     if proposte == "si" and turnstile != "si" and os.environ.get("SVILUPPO") != "1":
         raise SystemExit("PROPOSTE=si richiede TURNSTILE=si")
-    access_team = os.environ.get("ACCESS_TEAM", "").strip().lower() or None
-    access_aud = os.environ.get("ACCESS_AUD", "").strip().lower() or None
-    admin_email = frozenset(x.strip().lower() for x in os.environ.get("ADMIN_EMAIL", "").split(",") if x.strip())
-    if any((access_team, access_aud, admin_email)) and not all((access_team, access_aud, admin_email)):
-        raise SystemExit("per /admin servono insieme ACCESS_TEAM, ACCESS_AUD e ADMIN_EMAIL")
+    accesso = _env("ACCESSO", "no").lower()
+    if accesso not in ("si", "no"):
+        raise SystemExit("ACCESSO deve essere 'si' o 'no'")
+    if accesso == "si" and turnstile != "si" and os.environ.get("SVILUPPO") != "1":
+        raise SystemExit("ACCESSO=si richiede TURNSTILE=si")
+    rp_id = urllib.parse.urlsplit(origine).hostname or ""
+    if accesso == "si" and not rp_id:
+        raise SystemExit("ORIGINE_PUBBLICA senza nome di dominio")
     effort = _env("SFORZO", "medium")
     if effort not in ("low", "medium", "high", "xhigh", "max"):
         raise SystemExit("SFORZO non valido")
@@ -115,7 +120,8 @@ def carica() -> Config:
         proposte_giorno=int(_env("PROPOSTE_GIORNO", "20")),
         proposte_in_attesa=int(_env("PROPOSTE_IN_ATTESA", "30")),
         quarantena_max_byte=int(_env("QUARANTENA_MAX_MB", "600")) * 1024 * 1024,
-        access_team=access_team,
-        access_aud=access_aud,
-        admin_email=admin_email,
+        accesso=accesso == "si",
+        db_utenti=Path(_env("DB_UTENTI", "/dati/utenti.sqlite")),
+        rp_id=rp_id,
+        richieste_in_attesa=int(_env("RICHIESTE_IN_ATTESA", "30")),
     )
