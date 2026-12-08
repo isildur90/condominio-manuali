@@ -81,6 +81,7 @@ class App:
         self.statici = {
             "/static/stile.css": ((STATICI / "stile.css").read_bytes(), "text/css; charset=utf-8"),
             "/static/app.js": ((STATICI / "app.js").read_bytes(), "text/javascript; charset=utf-8"),
+            "/favicon.svg": ((STATICI / "icona.svg").read_bytes(), "image/svg+xml"),
         }
         self.apri_url = urllib.request.build_opener(
             urllib.request.ProxyHandler({"https": c.proxy_uscita} if c.proxy_uscita else {}))
@@ -107,6 +108,8 @@ class App:
                     return self._405(start, "GET, HEAD")
                 corpo, tipo = self.statici[percorso]
                 return self._rispondi(start, "200 OK", corpo, tipo, cache="public, max-age=3600")
+            if percorso in ("/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+                return self._rispondi(start, "204 No Content", b"", "text/plain", cache="public, max-age=86400")
             if percorso == "/salute":
                 self.db.execute("SELECT 1").fetchone()
                 return self._rispondi(start, "200 OK", b"ok", "text/plain; charset=utf-8")
@@ -270,8 +273,11 @@ class App:
                 f'<span class="meta">{d[3]} pag. · {max(1, round(d[4] / 1048576))} MB'
                 f'{"" if d[5] else " · non consultato dall&#39;AI"}</span></li>' for d in docs)
             elenco.append(f"<section><h3>{e(g)}</h3><ul>{righe}</ul></section>")
+        # Turnstile discreto: invisibile salvo quando Cloudflare chiede davvero un'interazione,
+        # largo quanto il modulo, in italiano, tema automatico (chiaro/scuro come il telefono).
         widget = (f'<div class="cf-turnstile" data-sitekey="{e(self.c.turnstile_sitekey)}" '
-                  f'data-action="domanda"></div>'
+                  'data-action="domanda" data-appearance="interaction-only" data-size="flexible" '
+                  'data-theme="auto" data-language="it"></div>'
                   '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>'
                   if self.c.turnstile_segreto else "")
         esempi = "".join(f'<li><button type="button" class="esempio">{e(x)}</button></li>' for x in ESEMPI)
@@ -280,6 +286,7 @@ class App:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Aiuto impianti del condominio</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/stile.css"></head>
 <body><main>
 <h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>

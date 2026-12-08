@@ -20,6 +20,7 @@ button { margin-top: .75rem; font: inherit; padding: .55rem 1.4rem; border: 0; b
          background: var(--accento); color: #fff; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
 .cf-turnstile { margin-top: .75rem; }
+.cf-turnstile:empty { display: none; }
 #risposta { margin-top: 1.25rem; }
 #risposta sup { color: var(--accento); margin-left: .1rem; }
 .errore { color: #b00020; }
