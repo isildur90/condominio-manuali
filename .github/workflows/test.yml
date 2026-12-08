@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Dipendenze (solo con hash)
-        run: pip install --require-hashes --only-binary=:all: -r requirements.txt
+        run: pip install --require-hashes "--only-binary=:all:" -r requirements.txt
       - name: Test (quelli che richiedono indice e PDF locali vengono saltati)
         run: python -W error::DeprecationWarning -m unittest discover -s test -t . -v
       - name: Nessun file vietato nel repo
