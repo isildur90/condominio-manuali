@@ -274,15 +274,20 @@ class App:
         elenco = []
         for g, docs in gruppi.items():
             righe = "".join(
-                f'<li><a href="/manuali/{e(d[0])}.pdf">{e(d[1])}</a> '
-                f'<span class="meta">{d[3]} pag. · {max(1, round(d[4] / 1048576))} MB'
-                f'{"" if d[5] else " · non consultato dall&#39;AI"}</span></li>' for d in docs)
-            elenco.append(f'<details class="gruppo"><summary>{e(g)} '
-                          f'<span class="meta">· {len(docs)} {"documento" if len(docs) == 1 else "documenti"}</span>'
-                          f'</summary><ul>{righe}</ul></details>')
+                f'<li><a class="doc" href="/manuali/{e(d[0])}.pdf">'
+                f'<span class="doc-icona" aria-hidden="true">PDF</span>'
+                f'<span class="doc-testo"><span class="doc-titolo">{e(d[1])}</span>'
+                f'<span class="doc-meta">{d[3]} {"pagina" if d[3] == 1 else "pagine"} · {dimensione(d[4])}'
+                f'{"" if d[5] else " · solo da guardare (non letto dall&#39;assistente)"}</span></span></a></li>'
+                for d in docs)
+            elenco.append(f'<details class="gruppo"><summary>{icona_gruppo(g)}'
+                          f'<span class="gruppo-nome">{e(g)}</span>'
+                          f'<span class="conta">{len(docs)}</span></summary><ul class="docs">{righe}</ul></details>')
         totale = len(self.documenti)
-        conosco = "".join(f"<li>{e(g)} <span class=\"meta\">({len(docs)})</span></li>"
-                          for g, docs in gruppi.items())
+        conosco = "".join(
+            f'<li>{icona_gruppo(g)}<span><strong>{e(g)}</strong>'
+            f'<span class="doc-meta">{len(docs)} {"documento" if len(docs) == 1 else "documenti"}</span></span></li>'
+            for g, docs in gruppi.items())
         # Turnstile discreto: invisibile salvo quando Cloudflare chiede davvero un'interazione,
         # largo quanto il modulo, in italiano, tema automatico (chiaro/scuro come il telefono).
         widget = (f'<div class="cf-turnstile" data-sitekey="{e(self.c.turnstile_sitekey)}" '
@@ -295,42 +300,97 @@ class App:
         esempi = "".join(f'<li><button type="button" class="esempio">{e(x)}</button></li>' for x in ESEMPI)
         return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0b5cad" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1720" media="(prefers-color-scheme: dark)">
 <title>Aiuto pompa di calore e fancoil</title>
 <link rel="icon" href="/favicon.svg?v={self.versione["/favicon.svg"]}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
-<body><main>
+<body>
+<a class="salta" href="#domanda">Vai alla domanda</a>
+<header class="testata"><div class="contenitore testata-riga">
+<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14"/><path d="M14 34 32 18l18 16v16H38V38H26v12H14z"/></svg>
+<span class="testata-nome">Assistente impianti di casa</span>
+</div></header>
+<main class="contenitore">
+<section class="eroe">
 <h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>
 <p class="intro">Scriva con parole sue cosa succede. Le rispondo leggendo i manuali della pompa di
 calore e dei fancoil di casa e le dico dove l'ho letto.</p>
-<div class="conosco"><p>Manuali caricati:</p><ul>{conosco}</ul>
-<p class="meta"><a href="#manuali">Vedi e scarica tutti i {totale} documenti</a></p></div>
+</section>
+<div class="griglia">
+<div class="colonna-principale">
+<section class="scheda domanda" aria-labelledby="titolo-domanda">
 <form id="modulo" autocomplete="off">
-<label for="domanda">Cosa succede?</label>
+<label id="titolo-domanda" for="domanda">Cosa succede?</label>
 <textarea id="domanda" name="domanda" maxlength="{DOMANDA_MAX}" minlength="{DOMANDA_MIN}" rows="3" required
- placeholder="Per esempio: sul display c'è scritto E20"></textarea>
+ enterkeyhint="send" placeholder="Per esempio: sul display c'è scritto E20"></textarea>
 {widget}
 <button type="submit" class="principale">Chiedi</button>
 </form>
 <div id="risposta" aria-live="polite"></div>
-<section class="esempi"><h2>Oppure tocchi un esempio</h2><ul>{esempi}</ul></section>
-<p class="avviso">Se sente odore di bruciato, vede fumo o acqua che esce in quantità: <strong>spenga
+</section>
+<section class="esempi" aria-labelledby="titolo-esempi">
+<h2 id="titolo-esempi">Oppure tocchi un esempio</h2>
+<ul>{esempi}</ul>
+</section>
+</div>
+<aside class="colonna-laterale">
+<section class="scheda conosco" aria-labelledby="titolo-conosco">
+<h2 id="titolo-conosco">Manuali caricati</h2>
+<ul class="gruppi">{conosco}</ul>
+<a class="collegamento-freccia" href="#manuali">Vedi e scarica tutti i {totale} documenti</a>
+</section>
+<section class="avviso" role="note" aria-labelledby="titolo-avviso">
+<h2 id="titolo-avviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2zm1 15h-2v2h2v-2zm0-7h-2v5h2v-5z"/></svg>In caso di pericolo</h2>
+<p>Se sente odore di bruciato, vede fumo o acqua che esce in quantità: <strong>spenga
 l'apparecchio dall'interruttore e chiami un tecnico</strong>. Non apra l'apparecchio.</p>
-<section class="manuali" id="manuali"><h2>Manuali caricati ({totale} documenti)</h2>
-<p class="meta">Tocchi un gruppo per vedere i documenti; tocchi un documento per aprirlo o scaricarlo.</p>
+</section>
+</aside>
+</div>
+<section class="manuali" id="manuali" aria-labelledby="titolo-manuali">
+<h2 id="titolo-manuali">Tutti i manuali <span class="conta">{totale}</span></h2>
+<p class="nota">Tocchi un gruppo per vedere i documenti, poi un documento per aprirlo o scaricarlo.</p>
 {"".join(elenco)}
 </section>
-<footer>
+</main>
+<footer class="piede"><div class="contenitore">
 <p><strong>Privacy.</strong> La domanda e le pagine di manuale pertinenti vengono inviate ad Anthropic
 (il fornitore dell'intelligenza artificiale) per preparare la risposta: non scriva nomi, numeri di
 telefono o altri dati personali. Il servizio non conserva le domande né l'indirizzo IP.</p>
-<p>Software libero (licenza AGPL-3.0): <a href="{e(CODICE_SORGENTE)}" rel="noopener">codice sorgente</a>.</p>
 <p>Le risposte sono preparate automaticamente e possono contenere errori: in caso di dubbio controlli
 la pagina del manuale indicata o chieda a un tecnico. I manuali sono del costruttore (Olimpia
 Splendid) e sono condivisi per uso dei condomini.</p>
-</footer>
-</main><script src="/static/app.js?v={self.versione["/static/app.js"]}"></script></body></html>"""
+<p>Software libero (licenza AGPL-3.0): <a href="{e(CODICE_SORGENTE)}" rel="noopener">codice sorgente</a>.</p>
+</div></footer>
+<script src="/static/app.js?v={self.versione["/static/app.js"]}"></script></body></html>"""
+
+
+def dimensione(byte: int) -> str:
+    if byte < 1048576:
+        return f"{max(1, round(byte / 1024))} KB"
+    return f"{byte / 1048576:.1f} MB".replace(".", ",")
+
+
+_ICONE = {
+    # Icone semplici in linea (nessuna risorsa esterna, compatibili con la CSP).
+    "pompa": '<path d="M4 4h16v12H4z" fill="none" stroke="currentColor" stroke-width="2"/>'
+             '<circle cx="14" cy="10" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>'
+             '<path d="M7 7h3M7 10h3M7 13h3M6 16v4M18 16v4" stroke="currentColor" stroke-width="2"/>',
+    "fancoil": '<path d="M3 6h18v8H3z" fill="none" stroke="currentColor" stroke-width="2"/>'
+               '<path d="M6 17c1 1.5 2 1.5 3 0M11 17c1 1.5 2 1.5 3 0M16 17c1 1.5 2 1.5 3 0M6 10h12" '
+               'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    "comandi": '<rect x="6" y="2" width="12" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>'
+               '<path d="M9 6h6v4H9z" fill="currentColor"/><circle cx="12" cy="16" r="2" fill="currentColor"/>',
+}
+
+
+def icona_gruppo(nome: str) -> str:
+    n = nome.lower()
+    chiave = "pompa" if "pompa" in n else "fancoil" if "fancoil" in n else "comandi"
+    return f'<svg class="icona-gruppo" viewBox="0 0 24 24" aria-hidden="true">{_ICONE[chiave]}</svg>'
 
 
 def senza_formattazione(testo: str) -> str:

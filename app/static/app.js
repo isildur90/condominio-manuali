@@ -49,12 +49,14 @@
     }
   }
 
+  const rid = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   // Esempi: un tocco riempie la domanda e la invia (per chi non sa cosa scrivere).
   for (const b of document.querySelectorAll("button.esempio")) {
     b.addEventListener("click", function () {
       campo.value = b.textContent;
       modulo.requestSubmit();
-      campo.scrollIntoView({ behavior: "smooth", block: "start" });
+      campo.scrollIntoView({ behavior: rid ? "auto" : "smooth", block: "center" });
     });
   }
 
@@ -69,7 +71,7 @@
     if (widget) {
       // Di solito la verifica anti-bot è invisibile. Se Cloudflare chiede una spunta, lo diciamo
       // chiaramente e la domanda parte da sola appena la casella è spuntata (attesa max 2 minuti).
-      uscita.replaceChildren(el("p", "Un attimo…", "meta"));
+      uscita.replaceChildren(el("p", "Un attimo…", "attesa"));
       let avvisato = false;
       for (let i = 0; i < 240 && !token && !stato.errore; i++) {
         if (window.turnstile) token = window.turnstile.getResponse() || "";
@@ -86,7 +88,7 @@
         return;
       }
     }
-    uscita.replaceChildren(el("p", "Sto leggendo i manuali, un momento…", "meta"));
+    uscita.replaceChildren(el("p", "Sto leggendo i manuali, un momento…", "attesa"));
     try {
       const r = await fetch("/api/domanda", {
         method: "POST",
@@ -97,6 +99,7 @@
       let dati;
       try { dati = await r.json(); } catch (_) { dati = { errore: "Risposta non valida dal server." }; }
       mostra(dati);
+      uscita.scrollIntoView({ behavior: rid ? "auto" : "smooth", block: "start" });
     } catch (_) {
       mostra({ errore: "Connessione non riuscita. Controlli internet e riprovi." });
     } finally {
