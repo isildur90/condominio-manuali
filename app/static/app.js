@@ -6,6 +6,12 @@
   const uscita = document.getElementById("risposta");
   const bottone = modulo.querySelector("button");
 
+  // Stato della verifica Turnstile, aggiornato dalle callback indicate nel widget.
+  const stato = { tocco: false, errore: false };
+  window.turnstileOk = function () { stato.tocco = false; stato.errore = false; };
+  window.turnstileTocco = function () { stato.tocco = true; };
+  window.turnstileErrore = function () { stato.errore = true; };
+
   function el(tag, testo, classe) {
     const e = document.createElement(tag);
     if (testo !== undefined) e.textContent = testo;
@@ -57,16 +63,25 @@
     const domanda = campo.value.trim();
     if (domanda.length < 3) return;
     let token = "";
+    stato.errore = false;
     bottone.disabled = true;
-    if (document.querySelector(".cf-turnstile")) {
-      // Aspetta la verifica anti-bot (invisibile) fino a 15 secondi, senza far fare nulla all'utente.
+    const widget = document.querySelector(".cf-turnstile");
+    if (widget) {
+      // Di solito la verifica anti-bot è invisibile. Se Cloudflare chiede una spunta, lo diciamo
+      // chiaramente e la domanda parte da sola appena la casella è spuntata (attesa max 2 minuti).
       uscita.replaceChildren(el("p", "Un attimo…", "meta"));
-      for (let i = 0; i < 30 && !token; i++) {
+      let avvisato = false;
+      for (let i = 0; i < 240 && !token && !stato.errore; i++) {
         if (window.turnstile) token = window.turnstile.getResponse() || "";
+        if (!token && stato.tocco && !avvisato) {
+          avvisato = true;
+          uscita.replaceChildren(el("p", "Tocca la casella qui sopra per confermare che non sei un robot: poi la domanda parte da sola.", "avviso-tocco"));
+          widget.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
         if (!token) await new Promise(function (ok) { setTimeout(ok, 500); });
       }
       if (!token) {
-        mostra({ errore: "Qualcosa non ha funzionato. Ricarica la pagina e riprova." });
+        mostra({ errore: "La verifica anti-robot non è riuscita. Ricarica la pagina e riprova." });
         bottone.disabled = false;
         return;
       }
@@ -86,6 +101,7 @@
       mostra({ errore: "Connessione non riuscita. Controlla internet e riprova." });
     } finally {
       bottone.disabled = false;
+      stato.errore = false;
       if (window.turnstile) window.turnstile.reset();
     }
   });

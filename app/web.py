@@ -277,6 +277,8 @@ class App:
         # largo quanto il modulo, in italiano, tema automatico (chiaro/scuro come il telefono).
         widget = (f'<div class="cf-turnstile" data-sitekey="{e(self.c.turnstile_sitekey)}" '
                   'data-action="domanda" data-appearance="interaction-only" data-size="flexible" '
+                  'data-callback="turnstileOk" data-before-interactive-callback="turnstileTocco" '
+                  'data-error-callback="turnstileErrore" '
                   'data-theme="auto" data-language="it"></div>'
                   '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>'
                   if self.c.turnstile_segreto else "")
