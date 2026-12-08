@@ -271,6 +271,9 @@ class App:
         gruppi: dict[str, list] = {}
         for d in self.documenti:
             gruppi.setdefault(d[2], []).append(d)
+        # Prima la pompa di calore, poi i fancoil, poi il resto (comandi e accessori).
+        ordine = {"pompa": 0, "fancoil": 1}
+        gruppi = dict(sorted(gruppi.items(), key=lambda kv: ordine.get(chiave_gruppo(kv[0]), 2)))
         elenco = []
         for g, docs in gruppi.items():
             righe = "".join(
@@ -387,10 +390,13 @@ _ICONE = {
 }
 
 
-def icona_gruppo(nome: str) -> str:
+def chiave_gruppo(nome: str) -> str:
     n = nome.lower()
-    chiave = "pompa" if "pompa" in n else "fancoil" if "fancoil" in n else "comandi"
-    return f'<svg class="icona-gruppo" viewBox="0 0 24 24" aria-hidden="true">{_ICONE[chiave]}</svg>'
+    return "pompa" if "pompa" in n else "fancoil" if "fancoil" in n else "comandi"
+
+
+def icona_gruppo(nome: str) -> str:
+    return f'<svg class="icona-gruppo" viewBox="0 0 24 24" aria-hidden="true">{_ICONE[chiave_gruppo(nome)]}</svg>'
 
 
 def senza_formattazione(testo: str) -> str:
