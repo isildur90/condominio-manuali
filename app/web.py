@@ -237,7 +237,7 @@ class App:
         self._registra("rifiutata" if r.rifiutata else "ok", t0, r.token_in, r.token_out, costo)
         if r.rifiutata or not r.segmenti:
             return self._json(start, "200 OK", {"segmenti": [{"testo": "Non posso rispondere a questa domanda: "
-                              "provi a riformularla sulla pompa di calore o sui fancoil di casa.", "fonti": []}], "fonti": []})
+                              "provi a riformularla su un impianto o un apparecchio di casa di cui ci sono i manuali.", "fonti": []}], "fonti": []})
         return self._json(start, "200 OK", risposta_pubblica(r))
 
     def _costo(self, token_in: int, token_out: int) -> int:
@@ -271,9 +271,9 @@ class App:
         gruppi: dict[str, list] = {}
         for d in self.documenti:
             gruppi.setdefault(d[2], []).append(d)
-        # Prima la pompa di calore, poi i fancoil, poi il resto (comandi e accessori).
-        ordine = {"pompa": 0, "fancoil": 1}
-        gruppi = dict(sorted(gruppi.items(), key=lambda kv: ordine.get(chiave_gruppo(kv[0]), 2)))
+        # Prima la pompa di calore, poi i fancoil, poi comandi e accessori, poi gli altri apparecchi.
+        ordine = {"pompa": 0, "fancoil": 1, "comandi": 2}
+        gruppi = dict(sorted(gruppi.items(), key=lambda kv: ordine.get(chiave_gruppo(kv[0]), 3)))
         elenco = []
         for g, docs in gruppi.items():
             righe = "".join(
@@ -308,7 +308,7 @@ class App:
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#0b5cad" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1720" media="(prefers-color-scheme: dark)">
-<title>Aiuto pompa di calore e fancoil</title>
+<title>Aiuto per impianti e apparecchi di casa</title>
 <link rel="icon" href="/favicon.svg?v={self.versione["/favicon.svg"]}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
 <body>
@@ -319,9 +319,9 @@ class App:
 </div></header>
 <main class="contenitore">
 <section class="eroe">
-<h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>
-<p class="intro">Scriva con parole sue cosa succede. Le rispondo leggendo i manuali della pompa di
-calore e dei fancoil di casa e le dico dove l'ho letto.</p>
+<h1>Aiuto per gli impianti e gli apparecchi di casa</h1>
+<p class="intro">Scriva con parole sue cosa succede. Le rispondo leggendo i manuali caricati
+e le dico dove l'ho letto.</p>
 </section>
 <div class="griglia">
 <div class="colonna-principale">
@@ -385,6 +385,9 @@ _ICONE = {
     "fancoil": '<path d="M3 6h18v8H3z" fill="none" stroke="currentColor" stroke-width="2"/>'
                '<path d="M6 17c1 1.5 2 1.5 3 0M11 17c1 1.5 2 1.5 3 0M16 17c1 1.5 2 1.5 3 0M6 10h12" '
                'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    "altro": '<path d="M6 2h8l4 4v16H6z" fill="none" stroke="currentColor" stroke-width="2" '
+             'stroke-linejoin="round"/><path d="M14 2v4h4M9 12h6M9 16h6" fill="none" stroke="currentColor" '
+             'stroke-width="2"/>',
     "comandi": '<rect x="6" y="2" width="12" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>'
                '<path d="M9 6h6v4H9z" fill="currentColor"/><circle cx="12" cy="16" r="2" fill="currentColor"/>',
 }
@@ -392,7 +395,11 @@ _ICONE = {
 
 def chiave_gruppo(nome: str) -> str:
     n = nome.lower()
-    return "pompa" if "pompa" in n else "fancoil" if "fancoil" in n else "comandi"
+    if "pompa" in n:
+        return "pompa"
+    if "fancoil" in n:
+        return "fancoil"
+    return "comandi" if ("comand" in n or "accessori" in n) else "altro"
 
 
 def icona_gruppo(nome: str) -> str:
