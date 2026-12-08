@@ -61,6 +61,15 @@ class TestWeb(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", h["Content-Security-Policy"])
         self.assertIn("Cosa succede?".encode(), b)
 
+    def test_statici_con_versione_dal_contenuto(self):
+        import hashlib
+        _, _, pagina = chiama(self.app, "GET", "/")
+        for percorso in ("/static/app.js", "/static/stile.css", "/favicon.svg"):
+            s, _, corpo = chiama(self.app, "GET", percorso)
+            self.assertEqual(s, "200 OK")
+            v = hashlib.sha256(corpo).hexdigest()[:12]
+            self.assertIn(f"{percorso}?v={v}".encode(), pagina)
+
     def test_e20_risposta_con_fonte(self):
         s, _, b = self.domanda("Sul display c'è scritto E20 errore flussostato circuito DHW")
         self.assertEqual(s, "200 OK")

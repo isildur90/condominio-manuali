@@ -9,6 +9,7 @@ Tutto il resto: 404. Metodi non previsti: 405.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import ipaddress
 import json
@@ -77,12 +78,15 @@ class App:
         self.spesa = Spesa(c.db_uso, c.tetto_giorno_micro, c.tetto_mese_micro, c.domande_giorno)
         self.limiti = Limitatore(c.limite_ip_10min, c.limite_ip_giorno)
         self.sicurezza = intestazioni_sicurezza(c.turnstile_segreto is not None)
-        self.pagina_html = self._pagina().encode()
         self.statici = {
             "/static/stile.css": ((STATICI / "stile.css").read_bytes(), "text/css; charset=utf-8"),
             "/static/app.js": ((STATICI / "app.js").read_bytes(), "text/javascript; charset=utf-8"),
             "/favicon.svg": ((STATICI / "icona.svg").read_bytes(), "image/svg+xml"),
         }
+        # Versione dal contenuto (?v=...): a ogni modifica cambia l'URL, così né Cloudflare né il
+        # browser possono servire una copia vecchia di CSS/JS insieme alla pagina nuova.
+        self.versione = {k: hashlib.sha256(v[0]).hexdigest()[:12] for k, v in self.statici.items()}
+        self.pagina_html = self._pagina().encode()
         self.apri_url = urllib.request.build_opener(
             urllib.request.ProxyHandler({"https": c.proxy_uscita} if c.proxy_uscita else {}))
 
@@ -288,8 +292,8 @@ class App:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Aiuto impianti del condominio</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/stile.css"></head>
+<link rel="icon" href="/favicon.svg?v={self.versione["/favicon.svg"]}" type="image/svg+xml">
+<link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
 <body><main>
 <h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>
 <p class="intro">Scrivi con parole tue cosa succede. Ti rispondo leggendo i manuali degli impianti
@@ -317,7 +321,7 @@ telefono o altri dati personali. Il servizio non conserva le domande né l'indir
 la pagina del manuale indicata o chiedi a un tecnico. I manuali sono del costruttore (Olimpia
 Splendid) e sono condivisi per uso dei condomini.</p>
 </footer>
-</main><script src="/static/app.js"></script></body></html>"""
+</main><script src="/static/app.js?v={self.versione["/static/app.js"]}"></script></body></html>"""
 
 
 def risposta_pubblica(r) -> dict:
