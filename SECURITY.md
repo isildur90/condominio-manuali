@@ -25,8 +25,8 @@ sociale, attacchi all'infrastruttura di terzi (Cloudflare, Anthropic).
   ripulita dopo l'approvazione manuale. L'originale viene cancellato.
 - Il contenuto dei PDF è trattato come dato non fidato: l'AI non ha strumenti, quindi non può agire.
 - Area condòmini e `/admin`: solo passkey WebAuthn (verifica dell'utente obbligatoria, EdDSA/ES256),
-  inviti monouso creati dall'amministratore, sessioni con cookie `__Host-` `Secure` `HttpOnly`
-  `SameSite=Strict`; nel database solo impronte SHA-256 di inviti e sessioni. Il primo amministratore
+  inviti monouso creati dall'admin di sistema, sessioni con cookie `__Host-` `Secure` `HttpOnly`
+  `SameSite=Strict`; nel database solo impronte SHA-256 di inviti e sessioni. Il primo admin di sistema
   si crea solo dal server.
 - Nessun container ha accesso diretto a Internet o alla rete locale: si esce solo tramite un proxy
   con allowlist per container che rifiuta indirizzi non pubblici.

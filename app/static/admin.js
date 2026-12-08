@@ -265,7 +265,7 @@
     fin.setAttribute("role", "dialog");
     fin.setAttribute("aria-label", "Link di accesso per " + nome);
     fin.append(el("h3", "Link di accesso per " + nome));
-    fin.append(el("p", (d.breve ? "Vale 30 minuti (link da amministratore)" : "Vale 48 ore") +
+    fin.append(el("p", (d.breve ? "Vale 30 minuti (link da admin di sistema)" : "Vale 48 ore") +
       " e una sola volta. Lo mandi solo a questa persona: chi lo apre per primo crea l'accesso.", "nota"));
     fin.append(qr(d.qr));
     const campo = el("input");
@@ -301,7 +301,7 @@
     const info = [];
     if (u.stato === "richiesta") info.push("chiesto il " + data(u.creato));
     else {
-      if (u.ruolo === "admin") info.push("amministratore");
+      if (u.ruolo === "admin") info.push("admin di sistema");
       if (u.stato === "sospeso") info.push("sospeso");
       info.push(u.passkey ? (u.passkey === 1 ? "1 dispositivo" : u.passkey + " dispositivi") : "accesso non ancora attivato");
       if (u.ultimo_accesso) info.push("ultimo accesso " + data(u.ultimo_accesso));
@@ -337,11 +337,11 @@
             if (confirm("Sospendere l'accesso di " + u.nome + "?")) invia({ id: u.id, azione: "sospendi" }, b);
           }));
         az.append(u.ruolo === "admin"
-          ? bottone("Togli amministratore", "neutro piccolo", function (b) {
-            if (confirm("Togliere a " + u.nome + " il ruolo di amministratore?")) invia({ id: u.id, azione: "condomino" }, b);
+          ? bottone("Togli admin di sistema", "neutro piccolo", function (b) {
+            if (confirm("Togliere a " + u.nome + " il ruolo di admin di sistema?")) invia({ id: u.id, azione: "condomino" }, b);
           })
-          : bottone("Rendi amministratore", "neutro piccolo", function (b) {
-            if (confirm("Dare a " + u.nome + " gli stessi poteri suoi (approvare persone e manuali)?")) invia({ id: u.id, azione: "admin" }, b);
+          : bottone("Rendi admin di sistema", "neutro piccolo", function (b) {
+            if (confirm("Rendere " + u.nome + " admin di sistema, con i suoi stessi poteri (approvare persone e manuali)?")) invia({ id: u.id, azione: "admin" }, b);
           }));
         az.append(bottone("Elimina", "secondario piccolo", function (b) {
           if (confirm("Eliminare " + u.nome + " e il suo accesso? Non si può annullare.")) invia({ id: u.id, azione: "elimina" }, b);

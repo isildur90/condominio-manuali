@@ -2,7 +2,7 @@
 
 Flusso:
 1. il condòmino chiede l'accesso da /entra (nome e interno, Turnstile);
-2. l'amministratore approva da /admin e ottiene un link monouso (48 ore) da mandargli o da
+2. l'admin di sistema approva da /admin e ottiene un link monouso (48 ore) da mandargli o da
    fargli inquadrare col QR;
 3. il link /invito#<token> (token nel frammento: non arriva nei log né nel Referer) crea la passkey;
 4. da quel momento si entra da /entra con un tocco.
@@ -230,7 +230,7 @@ class Accesso:
         if u is None:
             self._evento("invito_non_valido")
             return self._errore(start, "404 Not Found", "Questo link non è valido o è scaduto. "
-                                "Chieda all'amministratore un link nuovo.")
+                                "Chieda all'admin di sistema un link nuovo.")
         nuova = self.sfide.nuova("registra", (invito, u.id))
         if nuova is None:
             return self._errore(start, "503 Service Unavailable", "Servizio occupato. Riprovi fra qualche minuto.")
@@ -268,7 +268,7 @@ class Accesso:
         if token is None:
             self._evento("registrazione_rifiutata")
             return self._errore(start, "409 Conflict", "Questo link non è più valido. "
-                                "Chieda all'amministratore un link nuovo.")
+                                "Chieda all'admin di sistema un link nuovo.")
         u = self.utenti.utente(utente_id)
         self._evento("registrazione")
         return self._rispondi(start, "200 OK", json.dumps({"ok": True, "ruolo": u.ruolo}).encode(),
@@ -298,7 +298,7 @@ class Accesso:
         if usata is None or not isinstance(credenziale, dict):
             return self._errore(start, "400 Bad Request", "Tempo scaduto. Riprovi.")
         sfida, _ = usata
-        no = ("401 Unauthorized", "Accesso non riuscito. Se ha cambiato telefono, chieda all'amministratore "
+        no = ("401 Unauthorized", "Accesso non riuscito. Se ha cambiato telefono, chieda all'admin di sistema "
               "un link nuovo.")
         try:
             cred = parse_authentication_credential_json(credenziale)

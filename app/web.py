@@ -6,7 +6,7 @@ Rotte:  GET /            pagina con elenco manuali e modulo domande
         POST /api/domanda
         GET /proponi, POST /api/proposta        (solo con PROPOSTE=si)
         GET /entra, /invito, /api/io; POST /api/esci, /api/richiesta, /api/passkey/...  (solo con ACCESSO=si)
-        /admin, /admin/api/..., /admin/anteprima (solo con ACCESSO=si, solo amministratori)
+        /admin, /admin/api/..., /admin/anteprima (solo con ACCESSO=si, solo admin di sistema)
         GET /salute
 Tutto il resto: 404. Metodi non previsti: 405.
 """
@@ -381,7 +381,7 @@ class App(Proposte, Accesso):
                         "cancellato dopo la pulizia e quelli non approvati vengono eliminati."
                         if self.c.proposte else "")
             accesso = (" Chi chiede l'accesso all'area dei condomini indica nome e interno: li vede solo "
-                       "l'amministratore, per riconoscerlo; le richieste non approvate vengono cancellate dopo "
+                       "l'admin di sistema del sito (non l'amministratore di condominio), per riconoscerlo; le richieste non approvate vengono cancellate dopo "
                        "30 giorni. Dopo l'accesso il sito usa un solo cookie tecnico di sessione. La passkey "
                        "(impronta o volto) resta sul telefono: al sito arriva solo una chiave pubblica."
                        if self.c.accesso else "")
@@ -488,7 +488,7 @@ verrà pubblicato.</p>
 </section>""" if self.c.proposte else "")
         corpo = f"""<section class="eroe">
 <p class="indietro"><a href="/entra">← Area condòmini</a></p>
-<h1>Amministrazione</h1>
+<h1>Admin di sistema</h1>
 </section>
 <section class="sezione-admin" aria-labelledby="titolo-condomini">
 <h2 id="titolo-condomini">Condòmini</h2>
@@ -505,7 +505,7 @@ alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
 </form></details>
 </section>
 {proposte}"""
-        return self._cornice("Amministrazione", corpo, "/static/admin.js", piede=False)
+        return self._cornice("Admin di sistema", corpo, "/static/admin.js", piede=False)
 
     def _pagina_entra(self) -> str:
         corpo = f"""<section class="eroe">
@@ -518,7 +518,7 @@ alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
 <section class="scheda" id="dentro" hidden aria-labelledby="titolo-dentro">
 <h2 id="titolo-dentro">Ha effettuato l'accesso</h2>
 <p id="chi"></p>
-<p id="vai-admin" hidden><a class="collegamento-freccia" href="/admin">Amministrazione</a></p>
+<p id="vai-admin" hidden><a class="collegamento-freccia" href="/admin">Admin di sistema</a></p>
 <button type="button" id="esci" class="neutro">Esci</button>
 </section>
 <section class="scheda" id="fuori" hidden aria-labelledby="titolo-entra">
@@ -530,7 +530,7 @@ alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
 <aside class="colonna-laterale">
 <section class="scheda" id="chiedi" hidden aria-labelledby="titolo-chiedi">
 <h2 id="titolo-chiedi">Non ha ancora l'accesso?</h2>
-<p class="nota">Lo chieda qui: l'amministratore controlla e le manda un link per attivarlo.</p>
+<p class="nota">Lo chieda qui: l'admin di sistema del sito (non l'amministratore di condominio) controlla e le manda un link per attivarlo.</p>
 <form id="richiesta" autocomplete="off" novalidate>
 <div class="campo"><label for="nome">Nome e cognome</label>
 <input type="text" id="nome" name="nome" maxlength="{NOME_MAX}" required autocomplete="name"></div>

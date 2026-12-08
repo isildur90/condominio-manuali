@@ -4,7 +4,7 @@ Un piccolo servizio web per i condomini: l'archivio dei manuali degli impianti e
 casa (pompa di calore, fancoil, comandi e altri) e un assistente AI che risponde alle domande
 **usando solo quei manuali** e indica **documento e pagina** dove ha letto la risposta. Chiunque può
 **proporre un manuale mancante**: passa da quarantena, antivirus e pulizia, e viene pubblicato solo
-dopo l'approvazione dell'amministratore del sito.
+dopo l'approvazione dell'admin di sistema.
 
 È pensato per persone senza competenze tecniche: una casella, qualche esempio da toccare,
 risposte brevi in italiano semplice, e l'indicazione di chiamare un tecnico quando serve.
@@ -35,7 +35,7 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
 /proponi ──► sito: Origin, Turnstile, limiti, max 30 MB, «%PDF-» ──► quarantena/arrivi (nome casuale)
          ──► analizzatore (senza rete): ClamAV → cifrato? pagine? → pulizia qpdf + verifica
              → ClamAV sulla copia ripulita → quarantena/esiti (l'originale viene cancellato)
-         ──► /admin (solo amministratori, con passkey): anteprima, approva / rifiuta
+         ──► /admin (solo admin di sistema, con passkey): anteprima, approva / rifiuta
          ──► analizzatore: pubblica in aggiunti/, ricostruisce l'indice; il sito lo ricarica da solo
 ```
 
@@ -43,13 +43,13 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
   `analisi`, senza rete, con tetti di tempo, CPU e memoria per ogni comando.
 - Viene pubblicata **solo la copia ripulita**, mai il file originale.
 - Proposte non decise entro 30 giorni e scarti dopo 7 giorni vengono cancellati.
-- `/admin` è riservato agli amministratori collegati con passkey (vedi sotto). Con `ACCESSO=no` è spento.
+- `/admin` è riservato agli admin di sistema collegati con passkey (vedi sotto). Con `ACCESSO=no` è spento.
 
 ## Area condòmini (passkey)
 
 ```
 /entra    ──► «Chiedi l'accesso»: nome e interno (Turnstile, limiti) ──► richiesta in attesa
-/admin    ──► l'amministratore approva chi riconosce ──► link monouso /invito#<codice> (48 ore) + QR
+/admin    ──► l'admin di sistema approva chi riconosce ──► link monouso /invito#<codice> (48 ore) + QR
 /invito   ──► il telefono crea la passkey (impronta o volto) ──► sessione
 /entra    ──► «Entra con impronta o volto»: un tocco, niente password né email
 ```
@@ -62,10 +62,10 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
 - Nel database (`dati/utenti.sqlite`) ci sono solo **impronte SHA-256** di inviti e sessioni, e le
   chiavi pubbliche delle passkey: una copia del database non permette di entrare.
 - Sessione: cookie `__Host-sessione` (`Secure`, `HttpOnly`, `SameSite=Strict`), valore casuale da 256
-  bit. Condòmini: scade dopo 7 giorni di inattività e comunque dopo 30. Amministratori: 30 minuti di
+  bit. Condòmini: scade dopo 7 giorni di inattività e comunque dopo 30. Admin di sistema: 30 minuti di
   inattività, 12 ore al massimo. Sospendere, eliminare o bloccare i dispositivi chiude subito le sessioni.
 - Telefono nuovo o perso: dall'amministrazione «Blocca i dispositivi» e/o «Nuovo link».
-- **Primo amministratore** (o recupero se l'amministratore perde il telefono), solo dal server:
+- **Primo admin di sistema** (o recupero se l'admin di sistema perde il telefono), solo dal server:
   `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"` stampa un link
   valido 30 minuti. `… python -m app.utenti elenco` e `… invito <id>` per gli altri casi.
 - Per proteggere nuove pagine riservate basta `self.utente_di(environ)`: restituisce l'utente
@@ -108,7 +108,7 @@ pubblicati: se una compare, il file viene scartato.
    Facoltativo: `segreti/parole_vietate` (parole da non pubblicare mai, una per riga).
 4. Rete edge dedicata: `docker network create --internal --subnet <EDGE_SUBNET> edge_condominio`,
    collegata al reverse proxy con IP statico `.2` (= `PROXY_FIDATO`).
-5. Per l'area condòmini e `/admin`: `ACCESSO=si`, poi il primo amministratore con
+5. Per l'area condòmini e `/admin`: `ACCESSO=si`, poi il primo admin di sistema con
    `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"`.
    Per le proposte: `PROPOSTE=si`.
 6. `docker compose up -d --build`. Al primo avvio l'analizzatore ricostruisce l'indice da

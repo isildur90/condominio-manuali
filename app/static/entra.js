@@ -64,7 +64,7 @@
     if (!/^[A-Za-z0-9_-]{43}$/.test(codice)) {
       crea.hidden = true;
       scrivi(esito, "Il link non è completo. Lo apra di nuovo dal messaggio ricevuto, oppure chieda " +
-        "all'amministratore un link nuovo.", "errore");
+        "all'admin di sistema un link nuovo.", "errore");
     } else if (!supportate) {
       crea.hidden = true;
       scrivi(esito, NON_SUPPORTATE, "errore");
@@ -213,7 +213,7 @@
     try {
       await chiama("/api/richiesta", { nome: nome, interno: interno, turnstile: token });
       modulo.hidden = true;
-      scrivi(esitoRichiesta, "Richiesta inviata. Quando l'amministratore l'avrà approvata, le manderà un link " +
+      scrivi(esitoRichiesta, "Richiesta inviata. Quando l'admin di sistema l'avrà approvata, le manderà un link " +
         "per attivare l'accesso con impronta o volto.", "successo");
     } catch (e) {
       scrivi(esitoRichiesta, e.message, "errore");
