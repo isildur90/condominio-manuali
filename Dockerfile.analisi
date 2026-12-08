@@ -1,0 +1,22 @@
+# Analizzatore delle proposte: qpdf e poppler per pulire, verificare e indicizzare i PDF.
+# Immagine separata dal sito: il container pubblico non contiene alcun parser PDF.
+# Stessa immagine base del sito, fissata per digest.
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends qpdf poppler-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && qpdf --version | head -1 && pdftotext -v 2>&1 | head -1 \
+ && (pip uninstall -y --root-user-action=ignore pip setuptools wheel || true)
+COPY app/__init__.py app/quarantena.py app/ricerca.py /srv/app/
+COPY strumenti/pulizia.py strumenti/indicizza.py /srv/strumenti/
+COPY analisi /srv/analisi
+RUN python -c "import compileall,sys; sys.exit(not compileall.compile_dir('/srv', quiet=1, legacy=False))" \
+ && find /srv -name __pycache__ -prune -exec rm -rf {} + \
+ && useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin condominio \
+ && chmod -R u=rX,go=rX /srv
+WORKDIR /srv
+USER 10003:10003
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30m --retries=3 \
+  CMD python -c "import os,sys,time; sys.exit(0 if time.time()-os.stat('/tmp/vivo').st_mtime < 300 else 1)"
+CMD ["python", "/srv/analisi/lavoratore.py"]

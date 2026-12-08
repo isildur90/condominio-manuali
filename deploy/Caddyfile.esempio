@@ -4,7 +4,13 @@
 http://condominio.example.org {
 	import secure_headers_pp "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
 	encode zstd gzip
-	request_body {
+	# Corpo piccolo ovunque, tranne il caricamento delle proposte (PDF fino a 30 MB).
+	@proposta path /api/proposta
+	request_body @proposta {
+		max_size 31MB
+	}
+	@altro not path /api/proposta
+	request_body @altro {
 		max_size 8KB
 	}
 	reverse_proxy condominio-web:80 {

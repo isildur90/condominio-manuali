@@ -47,6 +47,19 @@ class Config:
     limite_ip_giorno: int
     turnstile_sitekey: str | None
     turnstile_segreto: str | None
+    # proposte di nuovi manuali (fase 2): spente se PROPOSTE=no
+    proposte: bool
+    quarantena: Path
+    cartella_aggiunti: Path
+    max_pdf_byte: int
+    proposte_ip_giorno: int
+    proposte_giorno: int
+    proposte_in_attesa: int
+    quarantena_max_byte: int
+    # /admin dietro Cloudflare Access: attivo solo se team, aud ed email sono tutti impostati
+    access_team: str | None
+    access_aud: str | None
+    admin_email: frozenset[str]
 
 
 def carica() -> Config:
@@ -61,6 +74,16 @@ def carica() -> Config:
     origine = _env("ORIGINE_PUBBLICA")
     if not origine.startswith("https://") and os.environ.get("SVILUPPO") != "1":
         raise SystemExit("ORIGINE_PUBBLICA deve essere https://")
+    proposte = _env("PROPOSTE", "no").lower()
+    if proposte not in ("si", "no"):
+        raise SystemExit("PROPOSTE deve essere 'si' o 'no'")
+    if proposte == "si" and turnstile != "si" and os.environ.get("SVILUPPO") != "1":
+        raise SystemExit("PROPOSTE=si richiede TURNSTILE=si")
+    access_team = os.environ.get("ACCESS_TEAM", "").strip().lower() or None
+    access_aud = os.environ.get("ACCESS_AUD", "").strip().lower() or None
+    admin_email = frozenset(x.strip().lower() for x in os.environ.get("ADMIN_EMAIL", "").split(",") if x.strip())
+    if any((access_team, access_aud, admin_email)) and not all((access_team, access_aud, admin_email)):
+        raise SystemExit("per /admin servono insieme ACCESS_TEAM, ACCESS_AUD e ADMIN_EMAIL")
     effort = _env("SFORZO", "medium")
     if effort not in ("low", "medium", "high", "xhigh", "max"):
         raise SystemExit("SFORZO non valido")
@@ -84,4 +107,15 @@ def carica() -> Config:
         limite_ip_giorno=int(_env("LIMITE_IP_GIORNO", "20")),
         turnstile_sitekey=sitekey,
         turnstile_segreto=segreto_ts,
+        proposte=proposte == "si",
+        quarantena=Path(_env("QUARANTENA", "/quarantena")),
+        cartella_aggiunti=Path(_env("CARTELLA_AGGIUNTI", "/aggiunti")),
+        max_pdf_byte=int(_env("MAX_PDF_MB", "30")) * 1024 * 1024,
+        proposte_ip_giorno=int(_env("PROPOSTE_IP_GIORNO", "3")),
+        proposte_giorno=int(_env("PROPOSTE_GIORNO", "20")),
+        proposte_in_attesa=int(_env("PROPOSTE_IN_ATTESA", "30")),
+        quarantena_max_byte=int(_env("QUARANTENA_MAX_MB", "600")) * 1024 * 1024,
+        access_team=access_team,
+        access_aud=access_aud,
+        admin_email=admin_email,
     )

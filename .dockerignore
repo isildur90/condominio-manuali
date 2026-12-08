@@ -1,8 +1,14 @@
-# Deny by default: nel contesto di build entra solo ciò che serve all'immagine.
+# Deny by default: nel contesto di build entra solo ciò che serve alle immagini.
 *
 !Dockerfile
+!Dockerfile.analisi
 !requirements.txt
 !gunicorn.conf.py
 !app/
 !proxy/
+!analisi/
+!strumenti/pulizia.py
+!strumenti/indicizza.py
 **/__pycache__
+**/._*
+**/.DS_Store

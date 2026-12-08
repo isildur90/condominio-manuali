@@ -83,25 +83,23 @@ def compatta(t: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(righe)).strip()
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--uscita", default=str(RADICE / "indice" / "indice.sqlite"))
-    args = ap.parse_args()
-    catalogo = json.loads((MANUALI / "catalogo.json").read_text(encoding="utf-8"))
-    uscita = Path(args.uscita)
+def costruisci(voci: list[dict], uscita: Path, firma: str = "") -> int:
+    """Scrive l'indice in `uscita` (via file temporaneo + rinomina atomica). Ogni voce ha
+    id, titolo, gruppo, ai, pagine, byte, sha256 e `percorso` (il PDF ripulito). Restituisce le pagine."""
     uscita.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     tmp = uscita.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
     db = sqlite3.connect(tmp)
     db.executescript(SCHEMA)
     db.execute("INSERT INTO meta(chiave, valore) VALUES ('versione', ?)", (str(VERSIONE_INDICE),))
+    db.execute("INSERT INTO meta(chiave, valore) VALUES ('firma', ?)", (firma,))
     totale = 0
-    for d in catalogo:
+    for d in voci:
         db.execute("INSERT INTO documenti(id, titolo, gruppo, pagine, byte, sha256, ai) VALUES (?,?,?,?,?,?,?)",
                    (d["id"], d["titolo"], d["gruppo"], d["pagine"], d["byte"], d["sha256"], int(d["ai"])))
         if not d["ai"]:
             continue
-        testi = pagine_di(MANUALI / f"{d['id']}.pdf")
+        testi = pagine_di(Path(d["percorso"]))
         if len(testi) != d["pagine"]:
             raise SystemExit(f"{d['id']}: {len(testi)} pagine estratte, attese {d['pagine']}")
         etichette, lingue = [], []
@@ -126,7 +124,17 @@ def main() -> int:
     db.close()
     os.chmod(tmp, 0o644)
     tmp.replace(uscita)
-    print(f"indice: {totale} pagine → {uscita}")
+    return totale
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--uscita", default=str(RADICE / "indice" / "indice.sqlite"))
+    args = ap.parse_args()
+    catalogo = json.loads((MANUALI / "catalogo.json").read_text(encoding="utf-8"))
+    voci = [dict(d, percorso=MANUALI / f"{d['id']}.pdf") for d in catalogo]
+    totale = costruisci(voci, Path(args.uscita))
+    print(f"indice: {totale} pagine → {args.uscita}")
     return 0
 
 

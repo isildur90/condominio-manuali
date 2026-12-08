@@ -13,16 +13,17 @@ Uso:  MANUALI_SORGENTE=/percorso/originali python3 strumenti/prepara_manuali.py
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pulizia import carica_vietate, pagine, pulisci, sha256  # noqa: E402
 
 RADICE = Path(__file__).resolve().parent.parent
 CATALOGO = RADICE / "catalogo.toml"
@@ -32,25 +33,6 @@ ID_VALIDO = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
 # Parole che non devono comparire in nessun PDF pubblicato (dati dell'utente / della casa).
 # Elenco nel file locale segreti/parole_vietate.txt (una per riga, NON nel repo); se manca, errore.
 FILE_VIETATE = RADICE / "segreti" / "parole_vietate.txt"
-# Contenuto attivo che un archivio di manuali non deve avere.
-ATTIVO = re.compile(rb"/(JavaScript|JS|OpenAction|AA|Launch|Metadata|PieceInfo|EmbeddedFiles?|RichMedia|XFA|SubmitForm|ImportData)\b")
-CAMPI_INFO = ("Author", "Creator", "Producer", "Title", "Subject", "Keywords")
-
-
-def esegui(*argomenti: str) -> bytes:
-    r = subprocess.run(argomenti, capture_output=True, check=False)
-    # qpdf: 0 = ok, 3 = ok con avvisi (PDF un po' storti ma riparati)
-    if r.returncode not in (0, 3):
-        raise RuntimeError(f"{argomenti[0]} ha fallito ({r.returncode}): {r.stderr.decode(errors='replace')[:400]}")
-    return r.stdout
-
-
-def sha256(percorso: Path) -> str:
-    h = hashlib.sha256()
-    with percorso.open("rb") as f:
-        for blocco in iter(lambda: f.read(1 << 20), b""):
-            h.update(blocco)
-    return h.hexdigest()
 
 
 def sorgente_sicura(base: Path, relativo: str) -> Path:
@@ -64,85 +46,9 @@ def sorgente_sicura(base: Path, relativo: str) -> Path:
     return p
 
 
-# Chiavi tolte da OGNI oggetto: XMP annidato (immagini, pagine: contiene nomi di chi ha
-# impaginato), dati privati delle applicazioni, azioni automatiche. Sul catalogo anche /OpenAction.
-CHIAVI_DA_TOGLIERE = {"/Metadata", "/PieceInfo", "/AA"}
-
-
-def ripulisci_oggetti(pdf: Path, tmp: Path) -> Path:
-    """Toglie XMP annidati, /PieceInfo, /AA ovunque e /OpenAction dal catalogo (deny by default)."""
-    d = json.loads(esegui("qpdf", "--json=2", "--json-key=qpdf", "--", str(pdf)))["qpdf"][1]
-    radice_rif = d["trailer"]["value"]["/Root"]
-    def pulisci(v, togli):
-        """Copia ricorsiva senza le chiavi vietate; (nuovo valore, cambiato?)."""
-        if isinstance(v, dict):
-            nuovo, cambiato = {}, False
-            for k, x in v.items():
-                if k in togli:
-                    cambiato = True
-                    continue
-                nuovo[k], c = pulisci(x, CHIAVI_DA_TOGLIERE)
-                cambiato |= c
-            return nuovo, cambiato
-        if isinstance(v, list):
-            coppie = [pulisci(x, CHIAVI_DA_TOGLIERE) for x in v]
-            return [n for n, _ in coppie], any(c for _, c in coppie)
-        return v, False
-
-    modifiche = {}
-    for chiave, ogg in d.items():
-        if not chiave.startswith("obj:"):
-            continue
-        togli = CHIAVI_DA_TOGLIERE | ({"/OpenAction"} if chiave == "obj:" + radice_rif else set())
-        if "value" in ogg:
-            nuovo, cambiato = pulisci(ogg["value"], togli)
-            if cambiato:
-                modifiche[chiave] = {"value": nuovo}
-        elif "stream" in ogg:
-            nuovo, cambiato = pulisci(ogg["stream"]["dict"], togli)
-            if cambiato:  # senza "data" qpdf lascia intatti i dati dello stream
-                modifiche[chiave] = {"stream": {"dict": nuovo}}
-    if not modifiche:
-        return pdf
-    agg = tmp / (pdf.stem + ".agg.json")
-    agg.write_text(json.dumps({"qpdf": [{"jsonversion": 2, "pushedinheritedpageresources": False,
-                                         "calledgetallpages": False, "maxobjectid": 0},
-                                        modifiche]}))
-    out = tmp / (pdf.stem + ".noaz.pdf")
-    esegui("qpdf", "--update-from-json=" + str(agg), "--deterministic-id",
-           "--object-streams=generate", "--compress-streams=y", "--", str(pdf), str(out))
-    return out
-
-
-def verifica(pulito: Path) -> list[str]:
-    problemi = []
-    info = esegui("pdfinfo", str(pulito)).decode(errors="replace")
-    for campo in CAMPI_INFO:
-        m = re.search(rf"^{campo}:\s*(.*)$", info, re.M)
-        if m and m.group(1).strip():
-            problemi.append(f"metadato {campo} ancora presente")
-    if esegui("pdfinfo", "-meta", str(pulito)).strip():
-        problemi.append("XMP del documento ancora presente")
-    espanso = esegui("qpdf", "--qdf", "--object-streams=disable", str(pulito), "-")
-    if VIETATE.search(espanso):
-        problemi.append("contiene parole vietate (dati personali)")
-    attivi = sorted({m.group(1).decode() for m in ATTIVO.finditer(espanso)})
-    if attivi:
-        problemi.append("contenuto attivo: " + ", ".join(attivi))
-    return problemi
-
-
-def carica_vietate() -> re.Pattern[bytes]:
-    parole = [r.strip() for r in FILE_VIETATE.read_text(encoding="utf-8").splitlines()
-              if r.strip() and not r.startswith("#")]
-    if not parole:
-        raise SystemExit(f"{FILE_VIETATE} è vuoto")
-    return re.compile(b"|".join(re.escape(w.encode()) for w in parole), re.I)
-
 
 def main() -> int:
-    global VIETATE
-    VIETATE = carica_vietate()
+    vietate = carica_vietate(FILE_VIETATE)
     conf = tomllib.loads(CATALOGO.read_text(encoding="utf-8"))
     if not os.environ.get("MANUALI_SORGENTE"):
         raise SystemExit("imposta MANUALI_SORGENTE alla cartella dei manuali originali")
@@ -160,27 +66,21 @@ def main() -> int:
             visti.add(mid)
             src = sorgente_sicura(base, v["file"])
             out_tmp = Path(tmp) / f"{mid}.pdf"
-            # Prima passata SENZA object stream: --update-from-json non aggiorna in modo
-            # affidabile gli oggetti dentro gli object stream (verificato con qpdf 12.4).
-            esegui("qpdf", "--remove-info", "--remove-metadata", "--deterministic-id",
-                   "--object-streams=disable", "--compress-streams=y", "--",
-                   str(src), str(out_tmp))
-            out_tmp = ripulisci_oggetti(out_tmp, Path(tmp))
-            problemi = verifica(out_tmp)
+            problemi = pulisci(src, out_tmp, Path(tmp), vietate)
             if problemi:
                 errori += 1
                 print(f"SCARTATO {mid}: " + "; ".join(problemi), file=sys.stderr)
                 (USCITA / f"{mid}.pdf").unlink(missing_ok=True)  # mai lasciare una versione vecchia
                 continue
-            pagine = int(re.search(r"^Pages:\s*(\d+)", esegui("pdfinfo", str(out_tmp)).decode(), re.M).group(1))
+            n_pagine = pagine(out_tmp)
             dest = USCITA / f"{mid}.pdf"
             shutil.copyfile(out_tmp, dest)
             os.chmod(dest, 0o644)
             catalogo.append({
                 "id": mid, "titolo": v["titolo"], "gruppo": v["gruppo"], "ai": bool(v["ai"]),
-                "pagine": pagine, "byte": dest.stat().st_size, "sha256": sha256(dest),
+                "pagine": n_pagine, "byte": dest.stat().st_size, "sha256": sha256(dest),
             })
-            print(f"ok {mid}: {pagine} pag, {dest.stat().st_size // 1024} KB")
+            print(f"ok {mid}: {n_pagine} pag, {dest.stat().st_size // 1024} KB")
     # Rimuove PDF pubblicati in passato ma non più nell'allowlist.
     for vecchio in USCITA.glob("*.pdf"):
         if vecchio.stem not in visti:

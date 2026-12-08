@@ -1,9 +1,11 @@
 """Applicazione WSGI (servita da gunicorn). Nessun framework: poche rotte, tutte esplicite.
 
 Rotte:  GET /            pagina con elenco manuali e modulo domande
-        GET /static/...   due file fissi (CSS, JS), nessun accesso al filesystem dall'URL
+        GET /static/...   pochi file fissi (CSS, JS), nessun accesso al filesystem dall'URL
         GET /manuali/<id>.pdf
         POST /api/domanda
+        GET /proponi, POST /api/proposta        (solo con PROPOSTE=si)
+        /admin, /admin/api/..., /admin/anteprima (solo con Cloudflare Access configurato)
         GET /salute
 Tutto il resto: 404. Metodi non previsti: 405.
 """
@@ -16,6 +18,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -24,8 +27,11 @@ from pathlib import Path
 import anthropic
 
 from . import config as cfgmod
+from .accesso import VerificaAccess
 from .ia import nuovo_client, rispondi, stima_token_in
 from .limiti import Limitatore
+from .proposte import Proposte
+from .quarantena import NOTA_MAX, TITOLO_MAX
 from .ricerca import apri, cerca, parole_chiave
 from .spesa import Spesa, TettoRaggiunto
 
@@ -64,17 +70,9 @@ def intestazioni_sicurezza(turnstile: bool) -> list[tuple[str, str]]:
     ]
 
 
-class App:
+class App(Proposte):
     def __init__(self, c: cfgmod.Config, api_key: str):
         self.c = c
-        self.db = apri(c.indice)
-        self.documenti = self.db.execute(
-            "SELECT id, titolo, gruppo, pagine, byte, ai FROM documenti AS d "  # ordine del catalogo.toml
-            "ORDER BY (SELECT MIN(rowid) FROM documenti WHERE gruppo = d.gruppo), d.rowid").fetchall()
-        self.ids = {r[0] for r in self.documenti}
-        for d in self.ids:
-            if not (c.cartella_manuali / f"{d}.pdf").is_file():
-                raise SystemExit(f"PDF mancante per {d}")
         self.client = nuovo_client(api_key, c.proxy_uscita)
         self.spesa = Spesa(c.db_uso, c.tetto_giorno_micro, c.tetto_mese_micro, c.domande_giorno)
         self.limiti = Limitatore(c.limite_ip_10min, c.limite_ip_giorno)
@@ -82,14 +80,61 @@ class App:
         self.statici = {
             "/static/stile.css": ((STATICI / "stile.css").read_bytes(), "text/css; charset=utf-8"),
             "/static/app.js": ((STATICI / "app.js").read_bytes(), "text/javascript; charset=utf-8"),
+            "/static/proponi.js": ((STATICI / "proponi.js").read_bytes(), "text/javascript; charset=utf-8"),
+            "/static/admin.js": ((STATICI / "admin.js").read_bytes(), "text/javascript; charset=utf-8"),
             "/favicon.svg": ((STATICI / "icona.svg").read_bytes(), "image/svg+xml"),
         }
         # Versione dal contenuto (?v=...): a ogni modifica cambia l'URL, così né Cloudflare né il
         # browser possono servire una copia vecchia di CSS/JS insieme alla pagina nuova.
         self.versione = {k: hashlib.sha256(v[0]).hexdigest()[:12] for k, v in self.statici.items()}
-        self.pagina_html = self._pagina().encode()
         self.apri_url = urllib.request.build_opener(
             urllib.request.ProxyHandler({"https": c.proxy_uscita} if c.proxy_uscita else {}))
+        self.access = (VerificaAccess(c.access_team, c.access_aud, c.admin_email, self.apri_url)
+                       if c.access_team else None)
+        self._init_proposte(Limitatore)
+        self._lock_indice = threading.Lock()
+        self._controllato = 0.0
+        self._carica_indice()   # all'avvio un errore ferma il servizio (fail closed)
+
+    # ───────────── indice (ricaricato quando l'analizzatore lo ricostruisce) ─────────────
+    def percorso_pdf(self, mid: str) -> Path:
+        cartella = self.c.cartella_aggiunti if mid.startswith("agg-") else self.c.cartella_manuali
+        return cartella / f"{mid}.pdf"
+
+    def _carica_indice(self) -> None:
+        st = os.stat(self.c.indice)
+        db = apri(self.c.indice)
+        documenti = db.execute(
+            "SELECT id, titolo, gruppo, pagine, byte, ai FROM documenti AS d "  # ordine del catalogo
+            "ORDER BY (SELECT MIN(rowid) FROM documenti WHERE gruppo = d.gruppo), d.rowid").fetchall()
+        for d in documenti:
+            if not self.percorso_pdf(d[0]).is_file():
+                raise RuntimeError(f"PDF mancante per {d[0]}")
+        self.db, self.documenti, self.ids = db, documenti, {r[0] for r in documenti}
+        self.pagina_html = self._pagina().encode()
+        self.pagina_proponi = self._pagina_proponi().encode()
+        self.pagina_admin = self._pagina_admin().encode()
+        self._firma_indice = (st.st_ino, st.st_mtime_ns, st.st_size)
+
+    def _forse_ricarica(self) -> None:
+        ora = time.monotonic()
+        if ora - self._controllato < 5:
+            return
+        self._controllato = ora
+        try:
+            st = os.stat(self.c.indice)
+        except OSError:
+            return
+        if (st.st_ino, st.st_mtime_ns, st.st_size) == self._firma_indice:
+            return
+        if self._lock_indice.acquire(blocking=False):
+            try:
+                self._carica_indice()
+                log.info("indice ricaricato: %d documenti", len(self.documenti))
+            except Exception:
+                log.exception("indice nuovo non caricato: resta quello precedente")
+            finally:
+                self._lock_indice.release()
 
     # ───────────── risposta HTTP ─────────────
     def _rispondi(self, start, stato: str, corpo: bytes, tipo: str, extra=(), cache="no-store"):
@@ -104,6 +149,7 @@ class App:
     def __call__(self, environ, start):
         metodo, percorso = environ["REQUEST_METHOD"], environ.get("PATH_INFO", "")
         try:
+            self._forse_ricarica()
             if percorso == "/":
                 if metodo not in ("GET", "HEAD"):
                     return self._405(start, "GET, HEAD")
@@ -126,7 +172,18 @@ class App:
             if m and m.group(1) in self.ids:
                 if metodo not in ("GET", "HEAD"):
                     return self._405(start, "GET, HEAD")
-                return self._pdf(start, m.group(1), metodo == "HEAD")
+                mid = m.group(1)
+                return self._invia_pdf(start, self.percorso_pdf(mid), mid, metodo == "HEAD")
+            if self.c.proposte and percorso == "/proponi":
+                if metodo not in ("GET", "HEAD"):
+                    return self._405(start, "GET, HEAD")
+                return self._rispondi(start, "200 OK", self.pagina_proponi, "text/html; charset=utf-8")
+            if self.c.proposte and percorso == "/api/proposta":
+                if metodo != "POST":
+                    return self._405(start, "POST")
+                return self._proposta(environ, start)
+            if self.access is not None and (percorso == "/admin" or percorso.startswith("/admin/")):
+                return self._admin(environ, start, metodo, percorso)
             return self._rispondi(start, "404 Not Found", b"Non trovato", "text/plain; charset=utf-8")
         except Exception:
             log.exception("errore interno")
@@ -136,8 +193,7 @@ class App:
         return self._rispondi(start, "405 Method Not Allowed", b"Metodo non consentito",
                               "text/plain; charset=utf-8", extra=[("Allow", consentiti)])
 
-    def _pdf(self, start, mid: str, solo_testa: bool):
-        p = self.c.cartella_manuali / f"{mid}.pdf"
+    def _invia_pdf(self, start, p: Path, mid: str, solo_testa: bool, cache: str = "public, max-age=86400"):
         dim = p.stat().st_size
         # CSP minima: una CSP con object-src/default-src 'none' può impedire al visualizzatore PDF
         # del browser di funzionare. I PDF sono già privi di JavaScript e azioni (prepara_manuali.py).
@@ -145,7 +201,7 @@ class App:
         sicurezza_pdf.append(("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"))
         start("200 OK", [("Content-Type", "application/pdf"), ("Content-Length", str(dim)),
                          ("Content-Disposition", f'inline; filename="{mid}.pdf"'),
-                         ("Cache-Control", "public, max-age=86400")] + sicurezza_pdf)
+                         ("Cache-Control", cache)] + sicurezza_pdf)
         if solo_testa:
             return [b""]
         f = p.open("rb")
@@ -191,7 +247,7 @@ class App:
         if not DOMANDA_MIN <= len(domanda) <= DOMANDA_MAX:
             return self._json(start, "400 Bad Request",
                               {"errore": f"La domanda deve avere fra {DOMANDA_MIN} e {DOMANDA_MAX} caratteri."})
-        if self.c.turnstile_segreto and not self._turnstile_ok(token_ts, ip):
+        if self.c.turnstile_segreto and not self._turnstile_ok(token_ts, ip, "domanda"):
             self._registra("turnstile_ko", t0)
             return self._json(start, "403 Forbidden", {"errore": "Qualcosa non ha funzionato. Ricarichi la pagina e riprovi."})
         if not self.limiti.consenti(ip):
@@ -244,7 +300,7 @@ class App:
         """Micro-dollari, arrotondati per eccesso."""
         return int(token_in * self.c.prezzo_input_mtok + token_out * self.c.prezzo_output_mtok) + 1
 
-    def _turnstile_ok(self, token: str, ip: str) -> bool:
+    def _turnstile_ok(self, token: str, ip: str, azione: str) -> bool:
         if not token:
             return False
         corpo = urllib.parse.urlencode({"secret": self.c.turnstile_segreto, "response": token,
@@ -257,7 +313,8 @@ class App:
             log.warning("verifica Turnstile non riuscita (rete)")
             return False  # fail closed
         atteso = urllib.parse.urlsplit(self.c.origine).hostname
-        return esito.get("success") is True and esito.get("hostname") == atteso
+        return (esito.get("success") is True and esito.get("hostname") == atteso
+                and esito.get("action") == azione)
 
     @staticmethod
     def _registra(esito: str, t0: float, tin: int = 0, tout: int = 0, micro: int = 0):
@@ -266,6 +323,130 @@ class App:
                              "token_in": tin, "token_out": tout, "usd": round(micro / 1e6, 4)}))
 
     # ───────────── pagina ─────────────
+    # ───────────── cornice comune delle pagine ─────────────
+    def _widget(self, azione: str) -> str:
+        # Turnstile discreto: invisibile salvo quando Cloudflare chiede davvero un'interazione,
+        # largo quanto il modulo, in italiano, tema automatico (chiaro/scuro come il telefono).
+        if not self.c.turnstile_segreto:
+            return ""
+        return (f'<div class="cf-turnstile" data-sitekey="{html.escape(self.c.turnstile_sitekey)}" '
+                f'data-action="{azione}" data-appearance="interaction-only" data-size="flexible" '
+                'data-callback="turnstileOk" data-before-interactive-callback="turnstileTocco" '
+                'data-error-callback="turnstileErrore" '
+                'data-theme="auto" data-language="it"></div>'
+                '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
+
+    def _cornice(self, titolo: str, corpo: str, script: str, piede: bool = True) -> str:
+        e = html.escape
+        privacy = ""
+        if piede:
+            proposte = (" Chi propone un manuale invia il file, il titolo e l'eventuale nota: restano in "
+                        "quarantena fino al controllo (al massimo 30 giorni), il file originale viene "
+                        "cancellato dopo la pulizia e quelli non approvati vengono eliminati."
+                        if self.c.proposte else "")
+            privacy = f"""<footer class="piede"><div class="contenitore">
+<p><strong>Privacy.</strong> La domanda e le pagine di manuale pertinenti vengono inviate ad Anthropic
+(il fornitore dell'intelligenza artificiale) per preparare la risposta: non scriva nomi, numeri di
+telefono o altri dati personali. Il servizio non conserva le domande né l'indirizzo IP.{proposte}</p>
+<p>Le risposte sono preparate automaticamente e possono contenere errori: in caso di dubbio controlli
+la pagina del manuale indicata o chieda a un tecnico. I manuali sono dei rispettivi costruttori e sono
+condivisi per uso dei condomini.</p>
+<p>Software libero (licenza AGPL-3.0): <a href="{e(CODICE_SORGENTE)}" rel="noopener">codice sorgente</a>.</p>
+</div></footer>"""
+        return f"""<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0b5cad" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1720" media="(prefers-color-scheme: dark)">
+<title>{e(titolo)}</title>
+<link rel="icon" href="/favicon.svg?v={self.versione["/favicon.svg"]}" type="image/svg+xml">
+<link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
+<body>
+<a class="salta" href="#principale">Vai al contenuto</a>
+<header class="testata"><div class="contenitore testata-riga">
+<a class="marchio" href="/"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14"/><path d="M14 34 32 18l18 16v16H38V38H26v12H14z"/></svg>
+<span class="testata-nome">Assistente impianti di casa</span></a>
+</div></header>
+<main class="contenitore" id="principale">
+{corpo}
+</main>
+{privacy}
+<script src="{script}?v={self.versione[script]}"></script></body></html>"""
+
+    def _pagina_proponi(self) -> str:
+        e = html.escape
+        opzioni = "".join(f'<option value="{e(g)}">{e(g)}</option>' for g in self.gruppi_proposta())
+        mb = self.c.max_pdf_byte // (1024 * 1024)
+        corpo = f"""<section class="eroe">
+<p class="indietro"><a href="/">← Torna all'aiuto</a></p>
+<h1>Proponga un manuale</h1>
+<p class="intro">Ha il manuale di un impianto o di un apparecchio di casa che qui manca? Lo carichi:
+viene controllato con l'antivirus, ripulito dai dati nascosti e, dopo l'approvazione di chi gestisce
+il sito, diventa disponibile per tutti i condomini.</p>
+</section>
+<div class="griglia">
+<div class="colonna-principale">
+<section class="scheda" aria-labelledby="titolo-modulo">
+<h2 id="titolo-modulo" class="nascosto">Modulo di proposta</h2>
+<form id="proposta" autocomplete="off" novalidate>
+<div class="campo">
+<label for="file">File PDF</label>
+<input type="file" id="file" name="file" accept="application/pdf,.pdf" required aria-describedby="aiuto-file"
+ data-max="{self.c.max_pdf_byte}">
+<p class="aiuto" id="aiuto-file">Solo file PDF, al massimo {mb} MB.</p>
+</div>
+<div class="campo">
+<label for="titolo">Di che documento si tratta?</label>
+<input type="text" id="titolo" name="titolo" maxlength="{TITOLO_MAX}" required
+ placeholder="Per esempio: manuale d'uso del forno">
+</div>
+<div class="campo">
+<label for="gruppo">Per quale impianto o apparecchio?</label>
+<select id="gruppo" name="gruppo">{opzioni}</select>
+</div>
+<div class="campo">
+<label for="nota">Nota per chi gestisce il sito <span class="facoltativo">(facoltativa)</span></label>
+<textarea id="nota" name="nota" maxlength="{NOTA_MAX}" rows="3"
+ placeholder="Per esempio: è il modello installato negli appartamenti della scala B"></textarea>
+</div>
+{self._widget("proposta")}
+<button type="submit" class="principale">Invia la proposta</button>
+<progress id="avanzamento" max="100" value="0" hidden></progress>
+</form>
+<div id="esito" aria-live="polite"></div>
+</section>
+</div>
+<aside class="colonna-laterale">
+<section class="scheda passi" aria-labelledby="titolo-passi">
+<h2 id="titolo-passi">Cosa succede dopo</h2>
+<ol>
+<li><strong>Antivirus</strong><span class="doc-meta">Il file viene controllato appena arriva.</span></li>
+<li><strong>Pulizia</strong><span class="doc-meta">Vengono tolti dati nascosti, automatismi e metadati.</span></li>
+<li><strong>Approvazione</strong><span class="doc-meta">Chi gestisce il sito lo guarda e decide.</span></li>
+<li><strong>Pubblicazione</strong><span class="doc-meta">Compare nell'elenco dei manuali per tutti.</span></li>
+</ol>
+</section>
+<section class="avviso" role="note" aria-labelledby="titolo-attenzione">
+<h2 id="titolo-attenzione"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2zm1 15h-2v2h2v-2zm0-7h-2v5h2v-5z"/></svg>Solo manuali tecnici</h2>
+<p>Non carichi fatture, contratti, documenti con nomi, indirizzi o altri dati personali: il file
+potrebbe diventare pubblico.</p>
+</section>
+</aside>
+</div>"""
+        return self._cornice("Proponga un manuale", corpo, "/static/proponi.js")
+
+    def _pagina_admin(self) -> str:
+        corpo = """<section class="eroe">
+<p class="indietro"><a href="/">← Torna al sito</a></p>
+<h1>Proposte da controllare</h1>
+<p class="intro">Apra l'anteprima della versione ripulita prima di approvare: è esattamente il file che
+verrà pubblicato.</p>
+</section>
+<div id="admin" aria-live="polite"><p class="attesa">Carico le proposte…</p></div>"""
+        return self._cornice("Amministrazione proposte", corpo, "/static/admin.js", piede=False)
+
     def _pagina(self) -> str:
         e = html.escape
         gruppi: dict[str, list] = {}
@@ -291,34 +472,11 @@ class App:
             f'<li>{icona_gruppo(g)}<span><strong>{e(g)}</strong>'
             f'<span class="doc-meta">{len(docs)} {"documento" if len(docs) == 1 else "documenti"}</span></span></li>'
             for g, docs in gruppi.items())
-        # Turnstile discreto: invisibile salvo quando Cloudflare chiede davvero un'interazione,
-        # largo quanto il modulo, in italiano, tema automatico (chiaro/scuro come il telefono).
-        widget = (f'<div class="cf-turnstile" data-sitekey="{e(self.c.turnstile_sitekey)}" '
-                  'data-action="domanda" data-appearance="interaction-only" data-size="flexible" '
-                  'data-callback="turnstileOk" data-before-interactive-callback="turnstileTocco" '
-                  'data-error-callback="turnstileErrore" '
-                  'data-theme="auto" data-language="it"></div>'
-                  '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>'
-                  if self.c.turnstile_segreto else "")
+        widget = self._widget("domanda")
         esempi = "".join(f'<li><button type="button" class="esempio">{e(x)}</button></li>' for x in ESEMPI)
-        return f"""<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex, nofollow">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#0b5cad" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1720" media="(prefers-color-scheme: dark)">
-<title>Aiuto per impianti e apparecchi di casa</title>
-<link rel="icon" href="/favicon.svg?v={self.versione["/favicon.svg"]}" type="image/svg+xml">
-<link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
-<body>
-<a class="salta" href="#domanda">Vai alla domanda</a>
-<header class="testata"><div class="contenitore testata-riga">
-<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14"/><path d="M14 34 32 18l18 16v16H38V38H26v12H14z"/></svg>
-<span class="testata-nome">Assistente impianti di casa</span>
-</div></header>
-<main class="contenitore">
-<section class="eroe">
+        proponi = ('<p class="proponi-invito">Manca un manuale? <a href="/proponi">Lo proponga</a></p>'
+                   if self.c.proposte else "")
+        corpo = f"""<section class="eroe">
 <h1>Aiuto per gli impianti e gli apparecchi di casa</h1>
 <p class="intro">Scriva con parole sue cosa succede. Le rispondo leggendo i manuali caricati
 e le dico dove l'ho letto.</p>
@@ -345,6 +503,7 @@ e le dico dove l'ho letto.</p>
 <h2 id="titolo-conosco">Manuali caricati</h2>
 <ul class="gruppi">{conosco}</ul>
 <a class="collegamento-freccia" href="#manuali">Vedi e scarica tutti i {totale} documenti</a>
+{proponi}
 </section>
 <section class="avviso" role="note" aria-labelledby="titolo-avviso">
 <h2 id="titolo-avviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2zm1 15h-2v2h2v-2zm0-7h-2v5h2v-5z"/></svg>In caso di pericolo</h2>
@@ -358,17 +517,8 @@ l'apparecchio dall'interruttore e chiami un tecnico</strong>. Non apra l'apparec
 <p class="nota">Tocchi un gruppo per vedere i documenti, poi un documento per aprirlo o scaricarlo.</p>
 {"".join(elenco)}
 </section>
-</main>
-<footer class="piede"><div class="contenitore">
-<p><strong>Privacy.</strong> La domanda e le pagine di manuale pertinenti vengono inviate ad Anthropic
-(il fornitore dell'intelligenza artificiale) per preparare la risposta: non scriva nomi, numeri di
-telefono o altri dati personali. Il servizio non conserva le domande né l'indirizzo IP.</p>
-<p>Le risposte sono preparate automaticamente e possono contenere errori: in caso di dubbio controlli
-la pagina del manuale indicata o chieda a un tecnico. I manuali sono del costruttore (Olimpia
-Splendid) e sono condivisi per uso dei condomini.</p>
-<p>Software libero (licenza AGPL-3.0): <a href="{e(CODICE_SORGENTE)}" rel="noopener">codice sorgente</a>.</p>
-</div></footer>
-<script src="/static/app.js?v={self.versione["/static/app.js"]}"></script></body></html>"""
+"""
+        return self._cornice("Aiuto per impianti e apparecchi di casa", corpo, "/static/app.js")
 
 
 def dimensione(byte: int) -> str:

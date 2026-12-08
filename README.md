@@ -1,8 +1,10 @@
 # Manuali del condominio
 
-Un piccolo servizio web per i condomini: l'archivio dei manuali degli impianti comuni (pompa di
-calore, fancoil, comandi) e un assistente AI che risponde alle domande **usando solo quei manuali**
-e indica **documento e pagina** dove ha letto la risposta.
+Un piccolo servizio web per i condomini: l'archivio dei manuali degli impianti e degli apparecchi di
+casa (pompa di calore, fancoil, comandi e altri) e un assistente AI che risponde alle domande
+**usando solo quei manuali** e indica **documento e pagina** dove ha letto la risposta. Chiunque può
+**proporre un manuale mancante**: passa da quarantena, antivirus e pulizia, e viene pubblicato solo
+dopo l'approvazione dell'amministratore del sito.
 
 È pensato per persone senza competenze tecniche: una casella, qualche esempio da toccare,
 risposte brevi in italiano semplice, e l'indicazione di chiamare un tecnico quando serve.
@@ -23,19 +25,40 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
   «istruzione» nascosta in un documento non può far fare nulla al servizio.
 - **Il container pubblico non analizza PDF**: l'indice si costruisce fuori (`strumenti/`) e viene
   montato in sola lettura.
-- **Uscita verso Internet solo tramite un proxy con allowlist** (`proxy/uscita.py`): solo
-  `api.anthropic.com` e `challenges.cloudflare.com` sulla 443, e mai verso indirizzi non pubblici.
+- **Uscita verso Internet solo tramite un proxy con allowlist per container** (`proxy/uscita.py`):
+  il sito raggiunge solo `api.anthropic.com`, `challenges.cloudflare.com` e il dominio di
+  Cloudflare Access; l'aggiornatore delle firme antivirus solo `database.clamav.net`; tutti sulla
+  443 e mai verso indirizzi non pubblici. Analizzatore e antivirus non hanno alcuna uscita.
+
+## Proposte di nuovi manuali
+
+```
+/proponi ──► sito: Origin, Turnstile, limiti, max 30 MB, «%PDF-» ──► quarantena/arrivi (nome casuale)
+         ──► analizzatore (senza rete): ClamAV → cifrato? pagine? → pulizia qpdf + verifica
+             → ClamAV sulla copia ripulita → quarantena/esiti (l'originale viene cancellato)
+         ──► /admin (Cloudflare Access + verifica del JWT nell'app): anteprima, approva / rifiuta
+         ──► analizzatore: pubblica in aggiunti/, ricostruisce l'indice; il sito lo ricarica da solo
+```
+
+- Il sito **non apre mai i PDF caricati**: li salva e basta. Tutto il resto avviene nel container
+  `analisi`, senza rete, con tetti di tempo, CPU e memoria per ogni comando.
+- Viene pubblicata **solo la copia ripulita**, mai il file originale.
+- Proposte non decise entro 30 giorni e scarti dopo 7 giorni vengono cancellati.
+- `/admin` è doppiamente protetto: Cloudflare Access davanti e, nell'app, verifica della firma del
+  JWT di Access (chiavi del team, `aud`, `iss`, scadenza, email ammessa). Senza configurazione è spento.
 
 ## Struttura
 
 | Percorso | Cosa contiene |
 |---|---|
 | `catalogo.toml` | allowlist dei manuali pubblicati (id, titolo, gruppo, se l'AI li usa) |
-| `strumenti/prepara_manuali.py` | copia i PDF e li ripulisce: metadati, XMP annidati, dati privati delle app, azioni automatiche; verifica il risultato |
+| `strumenti/prepara_manuali.py` | copia i PDF del catalogo e li ripulisce (usa `strumenti/pulizia.py`) |
+| `strumenti/pulizia.py` | pulizia e verifica dei PDF: metadati, XMP annidati, dati privati delle app, azioni automatiche |
 | `strumenti/indicizza.py` | estrae il testo per pagina (poppler) e costruisce `indice/indice.sqlite` |
-| `app/` | applicazione WSGI (gunicorn): ricerca, chiamata a Claude, tetti di spesa, limiti per IP |
-| `proxy/uscita.py` | proxy CONNECT con allowlist, unica strada verso Internet |
-| `deploy/` | esempio di blocco per il reverse proxy Caddy |
+| `app/` | applicazione WSGI (gunicorn): ricerca, chiamata a Claude, tetti di spesa, limiti, proposte, /admin |
+| `analisi/lavoratore.py` | analizzatore delle proposte (antivirus, pulizia, pubblicazione, indice) |
+| `proxy/uscita.py` | proxy CONNECT con allowlist per container, unica strada verso Internet |
+| `deploy/` | esempio di blocco Caddy e configurazione di ClamAV |
 | `test/` | test (quelli che richiedono indice e PDF locali vengono saltati in CI) |
 
 ## Preparare i manuali e l'indice (in locale)
@@ -56,10 +79,15 @@ pubblicati: se una compare, il file viene scartato.
 1. Copiare `.env.example` in `.env` e completarlo.
 2. Segreti (permessi `600`, proprietario l'utente del container `10003`):
    `segreti/anthropic_api_key` e `segreti/turnstile_secret` (anche vuoto se `TURNSTILE=no`).
-3. `dati/` scrivibile dall'utente `10003` (contatore di domande e spesa; nessun dato personale).
+3. `dati/`, `indice/`, `aggiunti/` e `quarantena/{arrivi,esiti,decisioni}` scrivibili dall'utente
+   `10003`; `clamav-db/` dall'utente `100` (ClamAV). Con userns-remap aggiungere lo scostamento.
+   Facoltativo: `segreti/parole_vietate` (parole da non pubblicare mai, una per riga).
 4. Rete edge dedicata: `docker network create --internal --subnet <EDGE_SUBNET> edge_condominio`,
    collegata al reverse proxy con IP statico `.2` (= `PROXY_FIDATO`).
-5. `docker compose up -d --build`
+5. Per le proposte: `PROPOSTE=si` e, per `/admin`, un'applicazione Cloudflare Access sul percorso
+   `/admin` (solo l'email dell'amministratore) con `ACCESS_TEAM`, `ACCESS_AUD`, `ADMIN_EMAIL` in `.env`.
+6. `docker compose up -d --build`. Al primo avvio l'analizzatore ricostruisce l'indice da
+   `manuali/` + `aggiunti/`, e l'aggiornatore scarica le firme antivirus (alcuni minuti).
 
 ## Protezioni
 
@@ -71,12 +99,16 @@ pubblicati: se una compare, il file viene scartato.
 - Controllo di `Origin`, corpo massimo 4 KB, CSP restrittiva, nessun `innerHTML`.
 - Container in sola lettura, utente non root, `cap_drop: ALL`, `no-new-privileges`, limiti di
   memoria e processi, dipendenze fissate con hash, immagine base fissata per digest.
-- Nessun log di domande o IP.
+- Nessun log di domande, proposte (titoli e note) o IP.
+- Proposte: al massimo due caricamenti contemporanei, limiti per connessione e
+  giornalieri, quarantena con tetto di numero e spazio, antivirus con firme aggiornate (senza firme
+  recenti l'analisi si ferma), pulizia, approvazione manuale.
 
 ## Test
 
 ```bash
-python -m unittest discover -s test -t .
+python -m unittest discover -s test -t .          # immagine del sito
+python -m unittest test.test_analisi               # immagine dell'analizzatore (qpdf, poppler)
 ```
 
 ## Licenza
