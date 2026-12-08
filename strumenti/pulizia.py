@@ -19,6 +19,8 @@ from pathlib import Path
 # Contenuto attivo che un archivio di manuali non deve avere.
 ATTIVO = re.compile(rb"/(JavaScript|JS|OpenAction|AA|Launch|Metadata|PieceInfo|EmbeddedFiles?|RichMedia|XFA|SubmitForm|ImportData)\b")
 CAMPI_INFO = ("Author", "Creator", "Producer", "Title", "Subject", "Keywords")
+SOVRAPPOSIZIONE = 1024      # byte ripetuti fra un blocco e il successivo (parole a cavallo)
+FILE_MAX = 450 << 20        # nessun file scritto da qpdf oltre 450 MB (solo Linux): bombe di decompressione
 
 
 TEMPO_MAX = 300            # secondi per ogni comando (qpdf/pdfinfo) su un PDF
@@ -32,6 +34,7 @@ def _limiti() -> None:
     resource.setrlimit(resource.RLIMIT_CPU, (TEMPO_MAX, TEMPO_MAX))
     if sys.platform.startswith("linux"):
         resource.setrlimit(resource.RLIMIT_AS, (MEMORIA_MAX, MEMORIA_MAX))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_MAX, FILE_MAX))
 
 
 def esegui(*argomenti: str) -> bytes:
@@ -110,12 +113,25 @@ def verifica(pulito: Path, vietate: re.Pattern[bytes] | None = None) -> list[str
             problemi.append(f"metadato {campo} ancora presente")
     if esegui("pdfinfo", "-meta", str(pulito)).strip():
         problemi.append("XMP del documento ancora presente")
-    espanso = esegui("qpdf", "--qdf", "--object-streams=disable", str(pulito), "-")
-    if vietate is not None and vietate.search(espanso):
+    # Versione espansa (flussi decompressi) scritta su file e letta a blocchi: un PDF grande o
+    # costruito apposta non deve finire tutto in memoria.
+    espanso = pulito.with_name(pulito.stem + ".qdf")
+    try:
+        esegui("qpdf", "--qdf", "--object-streams=disable", "--", str(pulito), str(espanso))
+        attivi, vietata, coda = set(), False, b""
+        with espanso.open("rb") as f:
+            while blocco := f.read(8 << 20):
+                dati = coda + blocco
+                attivi.update(m.group(1).decode() for m in ATTIVO.finditer(dati))
+                if vietate is not None and not vietata and vietate.search(dati):
+                    vietata = True
+                coda = dati[-SOVRAPPOSIZIONE:]
+    finally:
+        espanso.unlink(missing_ok=True)
+    if vietata:
         problemi.append("contiene parole vietate (dati personali)")
-    attivi = sorted({m.group(1).decode() for m in ATTIVO.finditer(espanso)})
     if attivi:
-        problemi.append("contenuto attivo: " + ", ".join(attivi))
+        problemi.append("contenuto attivo: " + ", ".join(sorted(attivi)))
     return problemi
 
 

@@ -37,7 +37,7 @@ sys.path.insert(0, str(RADICE))
 sys.path.insert(0, str(RADICE / "strumenti"))
 from app.quarantena import (GRUPPO_ALTRO, GRUPPO_MAX, ID, ID_PUBBLICO, TITOLO_MAX, TITOLO_MIN,  # noqa: E402
                             id_pubblico, leggi_json, scrivi_json, testo_pulito)
-from indicizza import costruisci  # noqa: E402
+from indicizza import costruisci, pagine_di  # noqa: E402
 from pulizia import carica_vietate, pagine, pulisci, sha256  # noqa: E402
 
 log = logging.getLogger("analisi")
@@ -59,7 +59,11 @@ VIVO = Path("/tmp/vivo")
 
 
 class AntivirusNonDisponibile(Exception):
-    pass
+    """clamd non raggiungibile o firme vecchie: tutta la coda resta in attesa (fail closed)."""
+
+
+class FileNonAnalizzabile(Exception):
+    """clamd risponde ma non riesce ad analizzare QUESTO file: solo questo viene scartato."""
 
 
 # ───────────── antivirus ─────────────
@@ -108,6 +112,8 @@ def scansiona(pdf: Path) -> str | None:
     m = re.match(r"^stream: (.{1,120}) FOUND$", r)
     if m:
         return m.group(1)
+    if r.endswith("ERROR"):
+        raise FileNonAnalizzabile(r[:80])
     raise AntivirusNonDisponibile("risposta inattesa: " + r[:80])
 
 
@@ -141,6 +147,16 @@ def analizza(id_: str, vietate) -> None:
         esito.update(stato="scartato", motivo=motivo, analizzato=adesso())
         log.info("proposta %s scartata", id_[:8])
 
+    # Segnalino: se l'analisi di questo file fa cadere il processo (memoria, crash di qpdf…),
+    # al riavvio il file viene scartato invece di ripetere all'infinito.
+    segnalino = ARRIVI / f"{id_}.tentativo"
+    if segnalino.exists():
+        scarta("Il file ha bloccato l'analisi.")
+        scrivi_json(ESITI / f"{id_}.json", esito)
+        for f in (originale, modulo, segnalino):
+            f.unlink(missing_ok=True)
+        return
+    segnalino.touch()
     try:
         minaccia = scansiona(originale)
         with originale.open("rb") as f:
@@ -167,7 +183,10 @@ def analizza(id_: str, vietate) -> None:
                     else:
                         impronta = sha256(pulito)
                         pubblicati, pronti = sha_pubblicati()
-                        if impronta in pubblicati:
+                        n_pulito = pagine(pulito)
+                        if len(pagine_di(pulito)) != n_pulito:
+                            scarta("Non è possibile leggere il testo di tutte le pagine.")
+                        elif impronta in pubblicati:
                             scarta("Questo documento è già pubblicato.")
                         elif impronta in pronti:
                             scarta("Lo stesso documento è già in attesa di approvazione.")
@@ -176,17 +195,20 @@ def analizza(id_: str, vietate) -> None:
                             shutil.copyfile(pulito, dest_tmp)
                             os.chmod(dest_tmp, 0o640)
                             dest_tmp.replace(ESITI / f"{id_}.pdf")
-                            esito.update(stato="pronto", pagine=pagine(ESITI / f"{id_}.pdf"),
+                            esito.update(stato="pronto", pagine=n_pulito,
                                          byte=(ESITI / f"{id_}.pdf").stat().st_size, sha256=impronta,
                                          analizzato=adesso())
                             log.info("proposta %s pronta per l'approvazione", id_[:8])
     except AntivirusNonDisponibile:
+        segnalino.unlink(missing_ok=True)   # non è colpa del file: si riprova più tardi
         raise
+    except FileNonAnalizzabile:
+        scarta("L'antivirus non è riuscito ad analizzare il file.")
     except (RuntimeError, subprocess.SubprocessError, OSError, ValueError, AttributeError):
         scarta("Il PDF è danneggiato o non leggibile.")
     scrivi_json(ESITI / f"{id_}.json", esito)
-    originale.unlink(missing_ok=True)   # l'originale non resta mai: solo la copia ripulita
-    modulo.unlink(missing_ok=True)
+    for f in (originale, modulo, segnalino):   # l'originale non resta mai: solo la copia ripulita
+        f.unlink(missing_ok=True)
 
 
 # ───────────── pubblicazione ─────────────
@@ -198,23 +220,42 @@ def catalogo(cartella: Path) -> list[dict]:
         return []
 
 
-def firma_cataloghi() -> str:
+def _leggi(p: Path) -> bytes:
+    try:
+        return p.read_bytes()
+    except FileNotFoundError:
+        return b""
+
+
+def testo_catalogo(voci: list[dict]) -> bytes:
+    return json.dumps(voci, ensure_ascii=False, indent=1).encode("utf-8")
+
+
+def firma_cataloghi(aggiunti: bytes | None = None) -> str:
     h = hashlib.sha256()
-    for c in (MANUALI, AGGIUNTI):
-        try:
-            h.update((c / "catalogo.json").read_bytes())
-        except FileNotFoundError:
-            pass
-        h.update(b"\0")
+    h.update(_leggi(MANUALI / "catalogo.json") + b"\0")
+    h.update((_leggi(AGGIUNTI / "catalogo.json") if aggiunti is None else aggiunti) + b"\0")
     return h.hexdigest()
 
 
-def ricostruisci_indice() -> None:
+def ricostruisci_indice(aggiunti: list[dict] | None = None) -> None:
+    """Costruisce l'indice; con `aggiunti`, usa quel catalogo (non ancora salvato) per gli aggiunti.
+    Errori (anche SystemExit dello strumento) diventano RuntimeError: l'indice vecchio resta."""
+    agg = catalogo(AGGIUNTI) if aggiunti is None else aggiunti
     voci = [dict(d, percorso=MANUALI / f"{d['id']}.pdf") for d in catalogo(MANUALI)]
-    voci += [dict(d, percorso=AGGIUNTI / f"{d['id']}.pdf") for d in catalogo(AGGIUNTI)]
+    voci += [dict(d, percorso=AGGIUNTI / f"{d['id']}.pdf") for d in agg]
     t0 = time.monotonic()
-    n = costruisci(voci, INDICE, firma_cataloghi())
+    try:
+        n = costruisci(voci, INDICE, firma_cataloghi(None if aggiunti is None else testo_catalogo(agg)))
+    except (Exception, SystemExit) as e:
+        raise RuntimeError(f"indice non ricostruito: {e}") from None
     log.info("indice ricostruito: %d documenti, %d pagine, %.0f s", len(voci), n, time.monotonic() - t0)
+
+
+def pubblica_catalogo(voci: list[dict]) -> None:
+    """Prima l'indice nuovo (se fallisce non cambia nulla), poi il catalogo che lo descrive."""
+    ricostruisci_indice(voci)
+    salva_catalogo_aggiunti(voci)
 
 
 def indice_aggiornato() -> bool:
@@ -232,7 +273,7 @@ def indice_aggiornato() -> bool:
 
 def salva_catalogo_aggiunti(voci: list[dict]) -> None:
     tmp = AGGIUNTI / ".catalogo.json.tmp"
-    tmp.write_text(json.dumps(voci, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.write_bytes(testo_catalogo(voci))
     os.chmod(tmp, 0o644)
     tmp.replace(AGGIUNTI / "catalogo.json")
 
@@ -259,8 +300,11 @@ def applica(decisione: Path) -> None:
                 voci.append({"id": pub, "titolo": titolo, "gruppo": gruppo, "ai": d.get("ai") is True,
                              "pagine": esito["pagine"], "byte": esito["byte"], "sha256": esito["sha256"],
                              "approvato": adesso()})
-                salva_catalogo_aggiunti(voci)
-                ricostruisci_indice()
+                try:
+                    pubblica_catalogo(voci)
+                except RuntimeError:
+                    (AGGIUNTI / f"{pub}.pdf").unlink(missing_ok=True)
+                    raise
                 log.info("proposta %s approvata come %s", nome[:8], pub)
             elif azione == "rifiuta":
                 log.info("proposta %s rifiutata", nome[:8])
@@ -270,11 +314,10 @@ def applica(decisione: Path) -> None:
             voci = catalogo(AGGIUNTI)
             resto = [v for v in voci if v.get("id") != nome]
             if len(resto) != len(voci):
-                salva_catalogo_aggiunti(resto)
-                ricostruisci_indice()
+                pubblica_catalogo(resto)
                 log.info("documento %s ritirato", nome)
             (AGGIUNTI / f"{nome}.pdf").unlink(missing_ok=True)
-    except Exception:
+    except (Exception, SystemExit):
         log.exception("decisione %s non applicata", nome[:8])
     decisione.unlink(missing_ok=True)
 
@@ -305,12 +348,23 @@ fermati = False
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     signal.signal(signal.SIGTERM, lambda *_: globals().__setitem__("fermati", True))
-    vietate = carica_vietate(FILE_VIETATE) if FILE_VIETATE.is_file() else None
+    # Elenco delle parole da non pubblicare mai: obbligatorio (fail closed). Se il file manca,
+    # Docker monterebbe al suo posto una cartella vuota: qui ce ne accorgiamo e ci fermiamo.
+    if not FILE_VIETATE.is_file():
+        raise SystemExit(f"manca il file delle parole vietate: {FILE_VIETATE}")
+    vietate = carica_vietate(FILE_VIETATE)
     for c in (ARRIVI, ESITI, DECISIONI, AGGIUNTI):
         if not c.is_dir():
             raise SystemExit(f"cartella mancante: {c}")
-    if not indice_aggiornato():
-        ricostruisci_indice()
+
+    def allinea_indice() -> None:
+        # Anche dopo una nuova sincronizzazione di manuali/ o indice/ dal Mac: gli aggiunti non si perdono.
+        if not indice_aggiornato():
+            try:
+                ricostruisci_indice()
+            except RuntimeError as e:
+                log.error("%s: resta l'indice precedente", e)
+    allinea_indice()
     ultima_pulizia = 0.0
     avviso_av = 0.0
     while not fermati:
@@ -331,8 +385,9 @@ def main() -> int:
                 if time.monotonic() - avviso_av > 600:
                     log.warning("antivirus non disponibile (%s): le proposte restano in attesa", e)
                     avviso_av = time.monotonic()
-        if time.monotonic() - ultima_pulizia > 3600:
+        if time.monotonic() - ultima_pulizia > 600:
             scadenze()
+            allinea_indice()
             ultima_pulizia = time.monotonic()
         time.sleep(PAUSA)
     return 0

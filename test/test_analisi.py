@@ -123,6 +123,34 @@ class TestAnalisi(unittest.TestCase):
         self.assertTrue((self.t / "q/arrivi" / f"{id_}.pdf").exists())
         self.assertFalse((self.t / "q/esiti" / f"{id_}.json").exists())
 
+    def test_file_che_blocca_l_analisi_viene_scartato(self):
+        id_ = self.arriva(CAMPIONE.read_bytes(), "3" * 32)
+        (self.t / "q/arrivi" / f"{id_}.tentativo").touch()     # come dopo un crash a metà analisi
+        self.lav.analizza(id_, None)
+        self.assertIn("bloccato", self.esito(id_)["motivo"])
+        self.assertEqual(list((self.t / "q/arrivi").iterdir()), [])
+
+    def test_errore_antivirus_su_un_file_non_ferma_la_coda(self):
+        id_ = self.arriva(CAMPIONE.read_bytes(), "4" * 32)
+        with mock.patch.object(self.lav, "_clamd", return_value=b"INSTREAM size limit exceeded. ERROR"):
+            self.lav.analizza(id_, None)
+        self.assertIn("non è riuscito", self.esito(id_)["motivo"])
+
+    def test_indice_non_ricostruibile_non_cambia_nulla(self):
+        diverso = self.t / "diverso.pdf"
+        os.system(f"qpdf --empty --pages {CAMPIONE} 1 -- {diverso}")
+        id_ = self.arriva(diverso.read_bytes(), "5" * 32)
+        with mock.patch.object(self.lav, "scansiona", return_value=None):
+            self.lav.analizza(id_, None)
+        self.assertEqual(self.esito(id_)["stato"], "pronto")
+        (self.t / "q/decisioni" / f"{id_}.json").write_text(json.dumps(
+            {"azione": "approva", "titolo": "Pagina uno", "gruppo": "Cucina", "ai": True}))
+        with mock.patch.object(self.lav, "costruisci", side_effect=SystemExit("pagine diverse")):
+            self.lav.applica(self.t / "q/decisioni" / f"{id_}.json")      # niente eccezione che esce
+        self.assertFalse((self.t / "aggiunti" / "catalogo.json").exists())
+        self.assertFalse((self.t / "aggiunti" / f"agg-{id_[:16]}.pdf").exists())
+        self.assertTrue(self.lav.indice_aggiornato())                     # indice precedente intatto
+
     def test_firme_vecchie_bloccano(self):
         with mock.patch.object(self.lav, "_clamd", return_value=b"ClamAV 1.5.5/27000/Mon Jan  5 08:00:00 2026"):
             with self.assertRaises(self.lav.AntivirusNonDisponibile):
