@@ -60,6 +60,9 @@ class TestWeb(unittest.TestCase):
         self.assertIn("default-src 'none'", h["Content-Security-Policy"])
         self.assertIn("frame-ancestors 'none'", h["Content-Security-Policy"])
         self.assertIn("Cosa succede?".encode(), b)
+        self.assertIn("Manuali caricati".encode(), b)
+        for gruppo in ("Pompa di calore Sherpa Aquadue S2", "Fancoil Bi2 SMART", "Comandi e accessori Olimpia Splendid"):
+            self.assertIn(gruppo.encode(), b)
 
     def test_senza_formattazione(self):
         from app.web import senza_formattazione

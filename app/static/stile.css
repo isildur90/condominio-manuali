@@ -13,8 +13,13 @@ button.principale { font-size: 1.15rem; padding: .8rem 2rem; width: 100%; }
 button.esempio { width: 100%; text-align: left; background: transparent; color: var(--accento);
                  border: 1px solid var(--accento); padding: .7rem .9rem; margin: 0; }
 .avviso { margin-top: 2rem; padding: .8rem 1rem; border-left: 4px solid #b00020; background: rgba(176,0,32,.06); }
-details.manuali { margin-top: 2rem; }
-details.manuali summary { cursor: pointer; font-weight: 600; padding: .5rem 0; }
+.conosco { margin: 0 0 1.5rem; padding: .7rem 1rem; border-left: 4px solid var(--accento);
+           background: rgba(11,92,173,.07); }
+.conosco p { margin: .2rem 0; }
+.conosco ul { margin: .2rem 0; }
+.conosco li { font-weight: 600; }
+details.gruppo { border: 1px solid #9995; border-radius: 6px; padding: .2rem .9rem; margin: .6rem 0; }
+details.gruppo summary { cursor: pointer; font-weight: 600; padding: .5rem 0; }
 #risposta p { font-size: 1.05rem; white-space: pre-line; }
 button { margin-top: .75rem; font: inherit; padding: .55rem 1.4rem; border: 0; border-radius: 6px;
          background: var(--accento); color: #fff; cursor: pointer; }

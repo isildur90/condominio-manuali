@@ -276,7 +276,12 @@ class App:
                 f'<li><a href="/manuali/{e(d[0])}.pdf">{e(d[1])}</a> '
                 f'<span class="meta">{d[3]} pag. · {max(1, round(d[4] / 1048576))} MB'
                 f'{"" if d[5] else " · non consultato dall&#39;AI"}</span></li>' for d in docs)
-            elenco.append(f"<section><h3>{e(g)}</h3><ul>{righe}</ul></section>")
+            elenco.append(f'<details class="gruppo"><summary>{e(g)} '
+                          f'<span class="meta">· {len(docs)} {"documento" if len(docs) == 1 else "documenti"}</span>'
+                          f'</summary><ul>{righe}</ul></details>')
+        totale = len(self.documenti)
+        conosco = "".join(f"<li>{e(g)} <span class=\"meta\">({len(docs)})</span></li>"
+                          for g, docs in gruppi.items())
         # Turnstile discreto: invisibile salvo quando Cloudflare chiede davvero un'interazione,
         # largo quanto il modulo, in italiano, tema automatico (chiaro/scuro come il telefono).
         widget = (f'<div class="cf-turnstile" data-sitekey="{e(self.c.turnstile_sitekey)}" '
@@ -298,6 +303,8 @@ class App:
 <h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>
 <p class="intro">Scriva con parole sue cosa succede. Le rispondo leggendo i manuali della pompa di
 calore e dei fancoil di casa e le dico dove l'ho letto.</p>
+<div class="conosco"><p>Manuali caricati:</p><ul>{conosco}</ul>
+<p class="meta"><a href="#manuali">Vedi e scarica tutti i {totale} documenti</a></p></div>
 <form id="modulo" autocomplete="off">
 <label for="domanda">Cosa succede?</label>
 <textarea id="domanda" name="domanda" maxlength="{DOMANDA_MAX}" minlength="{DOMANDA_MIN}" rows="3" required
@@ -309,9 +316,10 @@ calore e dei fancoil di casa e le dico dove l'ho letto.</p>
 <section class="esempi"><h2>Oppure tocchi un esempio</h2><ul>{esempi}</ul></section>
 <p class="avviso">Se sente odore di bruciato, vede fumo o acqua che esce in quantità: <strong>spenga
 l'apparecchio dall'interruttore e chiami un tecnico</strong>. Non apra l'apparecchio.</p>
-<details class="manuali"><summary>Tutti i manuali (per chi vuole approfondire)</summary>
+<section class="manuali" id="manuali"><h2>Manuali caricati ({totale} documenti)</h2>
+<p class="meta">Tocchi un gruppo per vedere i documenti; tocchi un documento per aprirlo o scaricarlo.</p>
 {"".join(elenco)}
-</details>
+</section>
 <footer>
 <p><strong>Privacy.</strong> La domanda e le pagine di manuale pertinenti vengono inviate ad Anthropic
 (il fornitore dell'intelligenza artificiale) per preparare la risposta: non scriva nomi, numeri di
