@@ -7,7 +7,7 @@
 #    e rifiuta qualsiasi indirizzo non pubblico (LAN, Home Assistant, Mosquitto, Docker).
 # Il container web quindi non ha alcuna strada diretta verso Internet o la LAN.
 #
-# Prima volta (vedi README):  docker network create --internal --subnet ${EDGE_SUBNET} edge_condominio
+# Prima volta (vedi README):  docker network create --internal --subnet 10.27.42.0/29 edge_condominio
 name: condominio-manuali
 
 x-indurimento: &indurimento
@@ -30,7 +30,7 @@ services:
     environment:
       TZ: "Europe/Rome"
       ORIGINE_PUBBLICA: "${ORIGINE_PUBBLICA:?es. https://condominio.example.org}"
-      PROXY_FIDATO: "${PROXY_FIDATO:?IP statico di Caddy su edge_condominio, es. 172.48.0.2}"
+      PROXY_FIDATO: "${PROXY_FIDATO:?IP statico di Caddy su edge_condominio, es. 10.27.42.2}"
       PROXY_USCITA: "http://uscita:3128"
       MODELLO: "${MODELLO:-claude-opus-5-5}"
       SFORZO: "${SFORZO:-medium}"
@@ -80,9 +80,16 @@ services:
       resources:
         limits: { memory: 64m, pids: 32, cpus: "0.5" }
 
+# Subnet private esplicite (RFC 1918), piccole (/29): nessuna sovrapposizione con le altre reti.
 networks:
   edge_condominio:
-    external: true
+    external: true   # docker network create --internal --subnet 10.27.42.0/29 edge_condominio (Caddy .2)
   uscita:
     internal: true
-  internet: {}
+    ipam:
+      config:
+        - subnet: 10.27.42.8/29
+  internet:
+    ipam:
+      config:
+        - subnet: 10.27.42.16/29
