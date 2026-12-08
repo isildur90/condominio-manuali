@@ -1,5 +1,5 @@
 # Dipendenze dirette. Il file con gli hash (requirements.txt) si rigenera con:
-#   uv pip compile requirements.in --generate-hashes --python-version 3.14 --universal -o requirements.txt
+#   uv pip compile requirements.in --generate-hashes --python-version 3.15 --universal -o requirements.txt
 anthropic>=2.18,<3
 gunicorn>=27,<28
 # Accesso dei condòmini con passkey (WebAuthn) e QR dei link d'invito (puro Python, nessuna dipendenza)
