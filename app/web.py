@@ -625,11 +625,6 @@ e le dico dove l'ho letto.</p>
 <a class="collegamento-freccia" href="#manuali">Vedi e scarica tutti i {totale} documenti</a>
 {proponi}
 </section>
-<section class="avviso" role="note" aria-labelledby="titolo-avviso">
-<h2 id="titolo-avviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2zm1 15h-2v2h2v-2zm0-7h-2v5h2v-5z"/></svg>In caso di pericolo</h2>
-<p>Se sente odore di bruciato, vede fumo o acqua che esce in quantità: <strong>spenga
-l'apparecchio dall'interruttore e chiami un tecnico</strong>. Non apra l'apparecchio.</p>
-</section>
 </aside>
 </div>
 <section class="manuali" id="manuali" aria-labelledby="titolo-manuali">
