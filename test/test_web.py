@@ -61,6 +61,11 @@ class TestWeb(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", h["Content-Security-Policy"])
         self.assertIn("Cosa succede?".encode(), b)
 
+    def test_senza_formattazione(self):
+        from app.web import senza_formattazione
+        self.assertEqual(senza_formattazione("**Chiama un tecnico.** Poi\n## Passi\n1. uno"),
+                         "Chiama un tecnico. Poi\nPassi\n1. uno")
+
     def test_statici_con_versione_dal_contenuto(self):
         import hashlib
         _, _, pagina = chiama(self.app, "GET", "/")

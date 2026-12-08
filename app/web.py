@@ -236,7 +236,7 @@ class App:
         self._registra("rifiutata" if r.rifiutata else "ok", t0, r.token_in, r.token_out, costo)
         if r.rifiutata or not r.segmenti:
             return self._json(start, "200 OK", {"segmenti": [{"testo": "Non posso rispondere a questa domanda: "
-                              "prova a riformularla sugli impianti del condominio.", "fonti": []}], "fonti": []})
+                              "prova a riformularla sulla pompa di calore o sui fancoil di casa.", "fonti": []}], "fonti": []})
         return self._json(start, "200 OK", risposta_pubblica(r))
 
     def _costo(self, token_in: int, token_out: int) -> int:
@@ -291,13 +291,13 @@ class App:
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Aiuto impianti del condominio</title>
+<title>Aiuto pompa di calore e fancoil</title>
 <link rel="icon" href="/favicon.svg?v={self.versione["/favicon.svg"]}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
 <body><main>
 <h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>
-<p class="intro">Scrivi con parole tue cosa succede. Ti rispondo leggendo i manuali degli impianti
-del condominio e ti dico dove l'ho letto.</p>
+<p class="intro">Scrivi con parole tue cosa succede. Ti rispondo leggendo i manuali della pompa di
+calore e dei fancoil di casa e ti dico dove l'ho letto.</p>
 <form id="modulo" autocomplete="off">
 <label for="domanda">Cosa succede?</label>
 <textarea id="domanda" name="domanda" maxlength="{DOMANDA_MAX}" minlength="{DOMANDA_MIN}" rows="3" required
@@ -324,6 +324,12 @@ Splendid) e sono condivisi per uso dei condomini.</p>
 </main><script src="/static/app.js?v={self.versione["/static/app.js"]}"></script></body></html>"""
 
 
+def senza_formattazione(testo: str) -> str:
+    """Toglie i segni di markdown che il modello a volte usa comunque (la pagina mostra testo puro)."""
+    testo = testo.replace("**", "").replace("__", "")
+    return re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", testo)
+
+
 def risposta_pubblica(r) -> dict:
     """Solo le pagine effettivamente citate, numerate 1..n nell'ordine in cui compaiono."""
     nuovi: dict[int, int] = {}
@@ -335,7 +341,7 @@ def risposta_pubblica(r) -> dict:
         p = r.pagine[vecchio]
         fonti[nuovo] = {"titolo": p.titolo, "riferimento": p.riferimento,
                         "url": f"/manuali/{p.doc_id}.pdf#page={p.pagina}"}
-    return {"segmenti": [{"testo": seg.testo, "fonti": [nuovi[i] for i in seg.fonti]} for seg in r.segmenti],
+    return {"segmenti": [{"testo": senza_formattazione(seg.testo), "fonti": [nuovi[i] for i in seg.fonti]} for seg in r.segmenti],
             "fonti": fonti, "troncata": r.troncata}
 
 
