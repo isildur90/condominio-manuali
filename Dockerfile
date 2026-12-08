@@ -12,7 +12,7 @@ COPY proxy /srv/proxy
 RUN python -c "import compileall,sys; sys.exit(not compileall.compile_dir('/srv', quiet=1, legacy=False))" \
  && find /srv -name __pycache__ -prune -exec rm -rf {} + \
  && useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin condominio \
- && chmod -R a-w /srv
+ && chmod -R u=rX,go=rX /srv
 WORKDIR /srv
 USER 10003:10003
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s --retries=3 \
