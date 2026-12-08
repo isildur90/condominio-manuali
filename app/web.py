@@ -381,7 +381,7 @@ class App(Proposte, Accesso):
                         "cancellato dopo la pulizia e quelli non approvati vengono eliminati."
                         if self.c.proposte else "")
             accesso = (" Chi chiede l'accesso all'area dei condomini indica nome e interno: li vede solo "
-                       "l'admin di sistema del sito (non l'amministratore di condominio), per riconoscerlo; le richieste non approvate vengono cancellate dopo "
+                       "l'admin di sistema del sito, per riconoscerlo; le richieste non approvate vengono cancellate dopo "
                        "30 giorni. Dopo l'accesso il sito usa un solo cookie tecnico di sessione. La passkey "
                        "(impronta o volto) resta sul telefono: al sito arriva solo una chiave pubblica."
                        if self.c.accesso else "")
@@ -530,7 +530,7 @@ alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
 <aside class="colonna-laterale">
 <section class="scheda" id="chiedi" hidden aria-labelledby="titolo-chiedi">
 <h2 id="titolo-chiedi">Non ha ancora l'accesso?</h2>
-<p class="nota">Lo chieda qui: l'admin di sistema del sito (non l'amministratore di condominio) controlla e le manda un link per attivarlo.</p>
+<p class="nota">Lo chieda qui: l'admin di sistema del sito controlla e le manda un link per attivarlo.</p>
 <form id="richiesta" autocomplete="off" novalidate>
 <div class="campo"><label for="nome">Nome e cognome</label>
 <input type="text" id="nome" name="nome" maxlength="{NOME_MAX}" required autocomplete="name"></div>

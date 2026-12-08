@@ -265,7 +265,7 @@
     fin.setAttribute("role", "dialog");
     fin.setAttribute("aria-label", "Link di accesso per " + nome);
     fin.append(el("h3", "Link di accesso per " + nome));
-    fin.append(el("p", (d.breve ? "Vale 30 minuti (link da admin di sistema)" : "Vale 48 ore") +
+    fin.append(el("p", (d.breve ? "Link da admin di sistema: vale 30 minuti" : "Vale 48 ore") +
       " e una sola volta. Lo mandi solo a questa persona: chi lo apre per primo crea l'accesso.", "nota"));
     fin.append(qr(d.qr));
     const campo = el("input");
