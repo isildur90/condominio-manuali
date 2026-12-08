@@ -1,0 +1,161 @@
+# Allowlist dei manuali pubblicati. SOLO i file elencati qui vengono copiati: niente glob.
+# Cartella sorgente (originali, mai spostati né modificati): variabile d'ambiente MANUALI_SORGENTE
+# (non nel repo: il percorso locale è un dato personale).
+# ai = true  -> il testo viene indicizzato e può essere mandato all'AI
+# ai = false -> solo scaricabile (PDF solo immagine)
+# ESCLUSI di proposito: tutti i .md/.csv/.png/.json di documentazione/, contatori/SDM120-*
+# (decisione: non comuni a tutti i condomini), qualsiasi PDF personale.
+
+[[manuale]]
+id = "sherpa-small-uso"
+file = "7036_262462B_SHERPA_AQUADUE_SMALL_04-2021_compressed.pdf"
+titolo = "Sherpa Aquadue S2 SMALL — manuale d'uso e installazione (04/2021)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-big-uso"
+file = "7037_262862B_SHERPA_AQUADUE_BIG_04-2021_compressed.pdf"
+titolo = "Sherpa Aquadue S2 BIG — manuale d'uso e installazione (04/2021)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-manuale-it-gb-de"
+file = "MANUALE_SHERPA_AQUADUE_IT-GB-DE.pdf"
+titolo = "Sherpa Aquadue — manuale (IT-GB-DE), allarmi e override"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-small-installazione"
+file = "7045_262046A-SHERPA_SMALL_Installation_Manual_20-11-18_IT-EN-FR-DE-ES.pdf"
+titolo = "Sherpa SMALL — manuale di installazione (multilingua)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-big-installazione"
+file = "7044_262482A_SHERPA_BIG_Installation_Manual_20-10-30_IT-EN-FR-DE-ES.pdf"
+titolo = "Sherpa BIG — manuale di installazione (multilingua)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-schemi-elettrici"
+file = "7724_EE_-_SHERPA_AQUADUE_S2_-_4-6-8-10-12-14-16-12T-14T-16T.pdf"
+titolo = "Sherpa Aquadue S2 — schemi elettrici (4…16, 12T…16T)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-catalogo"
+file = "6885_CAT_SHERPA_AQUADUE_S2.pdf"
+titolo = "Sherpa Aquadue S2 — catalogo"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-disegni-dimensionali"
+file = "6888_Disegni_dimensionali_Sherpa_Aquadue_S2.pdf"
+titolo = "Sherpa Aquadue S2 — disegni dimensionali"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-scheda-dtp0632"
+file = "dtp0632_sherpaaquadue.pdf"
+titolo = "Sherpa Aquadue — scheda tecnica (dtp0632)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "aquadue-system-dtp0634"
+file = "dtp0634_aquaduesystem.pdf"
+titolo = "Aquadue System — scheda tecnica (dtp0634)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "accessori-pompe-di-calore"
+file = "CAT_ACCESSORI_pompe_di_calore.pdf"
+titolo = "Accessori pompe di calore — catalogo"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = true
+
+[[manuale]]
+id = "sherpa-dichiarazione-ce"
+file = "6924_CE_Sherpa_Aquadue.pdf"
+titolo = "Sherpa Aquadue — dichiarazione CE (solo immagine)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = false
+
+[[manuale]]
+id = "sherpa-dima"
+file = "6886_DIMA_SHERPA_AQUADUE_S2.pdf"
+titolo = "Sherpa Aquadue S2 — dima di installazione (solo immagine)"
+gruppo = "Pompa di calore Sherpa Aquadue S2"
+ai = false
+
+[[manuale]]
+id = "sios-control"
+file = "7053_SIOS_CONTROL_manuale_configurazione.pdf"
+titolo = "SIOS Control — manuale di configurazione"
+gruppo = "Comandi e accessori Olimpia Splendid"
+ai = true
+
+[[manuale]]
+id = "sherpa-flex-box"
+file = "7511_MAN_INST_E_BOX_150_OS_Sherpa_Flex_Box.pdf"
+titolo = "Sherpa Flex Box (E-BOX 150 OS) — manuale di installazione"
+gruppo = "Comandi e accessori Olimpia Splendid"
+ai = true
+
+[[manuale]]
+id = "kit-b0872"
+file = "7537_KIT_B0872_manuale.pdf"
+titolo = "Kit B0872 — manuale"
+gruppo = "Comandi e accessori Olimpia Splendid"
+ai = true
+
+[[manuale]]
+id = "fancoil-bi2-smart"
+file = "fancoil/7457_263671A_Bi2_SL_SMART_S1-_SLR_SMART_S1.pdf"
+titolo = "Fancoil Bi2 SL SMART S1 / SLR SMART S1 — manuale"
+gruppo = "Fancoil Bi2 SMART"
+ai = true
+
+[[manuale]]
+id = "fancoil-comando-touch"
+file = "fancoil/MANUALE_B0828-B0855_comando_touch.pdf"
+titolo = "Comando touch B0828 / B0855 — manuale"
+gruppo = "Fancoil Bi2 SMART"
+ai = true
+
+[[manuale]]
+id = "fancoil-catalogo"
+file = "fancoil/CAT_Bi2_SMART_S1_SL_SLR.pdf"
+titolo = "Fancoil Bi2 SMART S1 SL/SLR — catalogo"
+gruppo = "Fancoil Bi2 SMART"
+ai = true
+
+[[manuale]]
+id = "fancoil-slr-smart-disegno"
+file = "fancoil/7458_SLR-smart.pdf"
+titolo = "Fancoil SLR SMART — disegno (solo immagine)"
+gruppo = "Fancoil Bi2 SMART"
+ai = false
+
+[[manuale]]
+id = "fancoil-dima"
+file = "fancoil/7462_277598B-Dima-SMART-ITA-ING.pdf"
+titolo = "Fancoil SMART — dima di installazione (solo immagine)"
+gruppo = "Fancoil Bi2 SMART"
+ai = false
+
+[[manuale]]
+id = "fancoil-dichiarazione-ce"
+file = "fancoil/7464_CE_SL_SMART_S1.pdf"
+titolo = "Fancoil SL SMART S1 — dichiarazione CE (solo immagine)"
+gruppo = "Fancoil Bi2 SMART"
+ai = false

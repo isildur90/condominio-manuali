@@ -1,0 +1,17 @@
+# Mai nel repo: segreti, PDF pubblicati, indice e dati di esercizio
+segreti/
+manuali/
+dati/
+*.sqlite
+*.sqlite-*
+__pycache__/
+.venv/
+.DS_Store
+
+# Note private (dettagli di rete/casa): mai nel repo pubblico
+BRIEF.md
+privato/
+
+# Configurazione locale
+.env
+indice/

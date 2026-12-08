@@ -1,0 +1,35 @@
+:root { color-scheme: light dark; --accento: #0b5cad; --tenue: #666; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 19px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 46rem; margin: 0 auto; padding: 1.25rem; }
+h1 { font-size: 1.5rem; margin: .5rem 0 1rem; }
+h2 { margin-top: 2.5rem; font-size: 1.25rem; }
+h3 { font-size: 1.05rem; margin: 1.25rem 0 .25rem; }
+label { display: block; font-weight: 600; margin-bottom: .25rem; }
+textarea { width: 100%; font: inherit; padding: .6rem; border: 1px solid #999; border-radius: 6px; }
+textarea { font-size: 1.1rem; }
+button.principale { font-size: 1.15rem; padding: .8rem 2rem; width: 100%; }
+.esempi ul { list-style: none; padding: 0; }
+button.esempio { width: 100%; text-align: left; background: transparent; color: var(--accento);
+                 border: 1px solid var(--accento); padding: .7rem .9rem; margin: 0; }
+.avviso { margin-top: 2rem; padding: .8rem 1rem; border-left: 4px solid #b00020; background: rgba(176,0,32,.06); }
+details.manuali { margin-top: 2rem; }
+details.manuali summary { cursor: pointer; font-weight: 600; padding: .5rem 0; }
+#risposta p { font-size: 1.05rem; white-space: pre-line; }
+button { margin-top: .75rem; font: inherit; padding: .55rem 1.4rem; border: 0; border-radius: 6px;
+         background: var(--accento); color: #fff; cursor: pointer; }
+button:disabled { opacity: .6; cursor: wait; }
+.cf-turnstile { margin-top: .75rem; }
+#risposta { margin-top: 1.25rem; }
+#risposta sup { color: var(--accento); margin-left: .1rem; }
+.errore { color: #b00020; }
+.meta { color: var(--tenue); font-size: .9em; }
+ul, ol { padding-left: 1.25rem; }
+li { margin: .3rem 0; }
+a { color: var(--accento); }
+footer { margin-top: 3rem; font-size: .88rem; color: var(--tenue); border-top: 1px solid #ccc; }
+@media (prefers-color-scheme: dark) {
+  :root { --accento: #8cc4ff; --tenue: #bbb; }
+  button.principale { color: #0b1a2b; }
+  .errore { color: #ff8a8a; }
+}

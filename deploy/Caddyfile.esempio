@@ -1,0 +1,23 @@
+# Da validare con `caddy validate` prima del reload.
+# Blocco per il Caddy dell'edge (sostituire l'hostname). Come `site_pp`, ma con log che NON
+# registra l'IP dei visitatori (coerente con l'informativa della pagina).
+http://condominio.example.org {
+	import secure_headers_pp "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+	encode zstd gzip
+	request_body {
+		max_size 8KB
+	}
+	reverse_proxy condominio-web:80 {
+		header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+		header_up X-Forwarded-Proto https
+	}
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>remote_ip delete
+			request>client_ip delete
+			request>headers delete
+		}
+	}
+}

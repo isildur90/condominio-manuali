@@ -1,0 +1,88 @@
+# Manuali del condominio — fase 1 (pubblica, sola lettura).
+#
+# Reti:
+#  - edge_condominio (esterna, --internal): solo Caddy (.2) ↔ web. Nessun gateway.
+#  - uscita (--internal): solo web ↔ proxy d'uscita. Nessun gateway.
+#  - internet: solo il proxy d'uscita, che apre tunnel TLS SOLO verso l'allowlist
+#    e rifiuta qualsiasi indirizzo non pubblico (LAN, Home Assistant, Mosquitto, Docker).
+# Il container web quindi non ha alcuna strada diretta verso Internet o la LAN.
+#
+# Prima volta (vedi README):  docker network create --internal --subnet ${EDGE_SUBNET} edge_condominio
+name: condominio-manuali
+
+x-indurimento: &indurimento
+  image: condominio-manuali:local
+  restart: unless-stopped
+  read_only: true
+  security_opt:
+    - "no-new-privileges:true"
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  web:
+    <<: *indurimento
+    build: .
+    container_name: condominio-web
+    environment:
+      TZ: "Europe/Rome"
+      ORIGINE_PUBBLICA: "${ORIGINE_PUBBLICA:?es. https://condominio.example.org}"
+      PROXY_FIDATO: "${PROXY_FIDATO:?IP statico di Caddy su edge_condominio, es. 172.48.0.2}"
+      PROXY_USCITA: "http://uscita:3128"
+      MODELLO: "${MODELLO:-claude-opus-5-5}"
+      SFORZO: "${SFORZO:-medium}"
+      TETTO_GIORNO_USD: "${TETTO_GIORNO_USD:-1.00}"
+      TETTO_MESE_USD: "${TETTO_MESE_USD:-10.00}"
+      DOMANDE_GIORNO: "${DOMANDE_GIORNO:-60}"
+      LIMITE_IP_10MIN: "${LIMITE_IP_10MIN:-5}"
+      LIMITE_IP_GIORNO: "${LIMITE_IP_GIORNO:-20}"
+      TURNSTILE: "${TURNSTILE:-si}"
+      TURNSTILE_SITEKEY: "${TURNSTILE_SITEKEY:-}"
+    volumes:
+      - ./manuali:/manuali:ro
+      - ./indice:/indice:ro
+      - ./dati:/dati
+      - ./segreti/anthropic_api_key:/run/secrets/anthropic_api_key:ro
+      - ./segreti/turnstile_secret:/run/secrets/turnstile_secret:ro
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "80"
+    networks:
+      - edge_condominio
+      - uscita
+    depends_on:
+      - uscita
+    deploy:
+      resources:
+        limits: { memory: 256m, pids: 64, cpus: "1.0" }
+
+  uscita:
+    <<: *indurimento
+    container_name: condominio-uscita
+    command: ["python", "/srv/proxy/uscita.py"]
+    environment:
+      ALLOWLIST: "api.anthropic.com,challenges.cloudflare.com"
+    tmpfs:
+      - /tmp:size=1m,mode=1777,noexec,nosuid,nodev
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',3128),2).close()"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    networks:
+      - uscita
+      - internet
+    deploy:
+      resources:
+        limits: { memory: 64m, pids: 32, cpus: "0.5" }
+
+networks:
+  edge_condominio:
+    external: true
+  uscita:
+    internal: true
+  internet: {}

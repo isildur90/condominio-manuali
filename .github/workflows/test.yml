@@ -1,0 +1,29 @@
+name: test
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Dipendenze (solo con hash)
+        run: pip install --require-hashes --only-binary=:all: -r requirements.txt
+      - name: Test (quelli che richiedono indice e PDF locali vengono saltati)
+        run: python -W error::DeprecationWarning -m unittest discover -s test -t . -v
+      - name: Nessun file vietato nel repo
+        run: |
+          if git ls-files | grep -E -i '\.(pdf|sqlite|env)$|^segreti/|^manuali/|^indice/|^dati/|BRIEF\.md'; then
+            echo "File che non devono stare nel repo pubblico"; exit 1; fi

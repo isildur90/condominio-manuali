@@ -1,0 +1,8 @@
+# Deny by default: nel contesto di build entra solo ciò che serve all'immagine.
+*
+!Dockerfile
+!requirements.txt
+!gunicorn.conf.py
+!app/
+!proxy/
+**/__pycache__
