@@ -113,7 +113,7 @@
   const esitoEntra = document.getElementById("esito-entra");
 
   function mostraDentro(u) {
-    document.getElementById("chi").textContent = u.nome + " · " + u.interno;
+    document.getElementById("chi").textContent = u.nome + " · " + (u.scala ? "scala " + u.scala + ", " : "") + "int. " + u.interno;
     document.getElementById("vai-admin").hidden = u.ruolo !== "admin";
     dentro.hidden = false;
     fuori.hidden = true;
@@ -188,7 +188,9 @@
     const nome = modulo.nome.value.trim();
     const interno = modulo.interno.value.trim();
     if (nome.length < 3) { scrivi(esitoRichiesta, "Scriva nome e cognome.", "errore"); return; }
-    if (!interno) { scrivi(esitoRichiesta, "Scriva l'interno.", "errore"); return; }
+    const scala = modulo.scala ? modulo.scala.value : "";
+    if (modulo.scala && !scala) { scrivi(esitoRichiesta, "Scelga la scala.", "errore"); return; }
+    if (!interno) { scrivi(esitoRichiesta, "Scriva il numero dell'interno.", "errore"); return; }
     const bottone = modulo.querySelector("button");
     bottone.disabled = true;
     let token = "";
@@ -211,7 +213,7 @@
       }
     }
     try {
-      await chiama("/api/richiesta", { nome: nome, interno: interno, turnstile: token });
+      await chiama("/api/richiesta", { nome: nome, scala: scala, interno: interno, turnstile: token });
       modulo.hidden = true;
       scrivi(esitoRichiesta, "Richiesta inviata. Quando l'admin di sistema l'avrà approvata, le manderà un link " +
         "per attivare l'accesso con impronta o volto.", "successo");

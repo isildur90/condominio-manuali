@@ -207,6 +207,7 @@
     if (!sec) return "";
     return new Date(sec * 1000).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   }
+  function dove(u) { return (u.scala ? "Scala " + u.scala + ", " : "") + "int. " + u.interno; }
   function bottone(testo, classe, azione) {
     const b = el("button", testo, classe);
     b.type = "button";
@@ -297,7 +298,7 @@
 
   function riga(u) {
     const li = el("li");
-    const titolo = el("strong", u.interno + " · " + u.nome);
+    const titolo = el("strong", dove(u) + " · " + u.nome);
     const info = [];
     if (u.stato === "richiesta") info.push("chiesto il " + data(u.creato));
     else {
@@ -312,7 +313,7 @@
     const io_stesso = u.id === io;
     if (u.stato === "richiesta") {
       az.append(bottone("Approva e crea il link", "principale piccolo", function (b) {
-        if (confirm("Conosce " + u.nome + " (" + u.interno + ")? Approvare la richiesta?")) invito(u, "approva", b);
+        if (confirm("Conosce " + u.nome + " (" + dove(u) + ")? Approvare la richiesta?")) invito(u, "approva", b);
       }));
       az.append(bottone("Rifiuta", "secondario piccolo", function (b) {
         if (confirm("Rifiutare ed eliminare la richiesta di " + u.nome + "?")) invia({ id: u.id, azione: "rifiuta" }, b);
@@ -386,8 +387,10 @@
     ev.preventDefault();
     const nome = document.getElementById("nuovo-nome").value.trim();
     const interno = document.getElementById("nuovo-interno").value.trim();
-    if (nome.length < 3 || !interno) { alert("Scriva nome e cognome e interno."); return; }
-    const d = await invia({ azione: "nuovo", nome: nome, interno: interno }, nuovo.querySelector("button"));
+    const sceltaScala = document.getElementById("nuovo-scala");
+    const scala = sceltaScala ? sceltaScala.value : "";
+    if (nome.length < 3 || !interno || (sceltaScala && !scala)) { alert("Scriva nome e cognome, scala e interno."); return; }
+    const d = await invia({ azione: "nuovo", nome: nome, scala: scala, interno: interno }, nuovo.querySelector("button"));
     if (d && d.link) { nuovo.reset(); mostraInvito(nome, d); }
   });
 

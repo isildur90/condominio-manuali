@@ -10,7 +10,8 @@ Deny by default:
 
 Uso da riga di comando, dentro il container (unico modo di creare il PRIMO amministratore o di
 recuperarne l'accesso):
-    docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"
+    docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Scala" "Interno"
+        (senza "Scala" se il condominio ha una sola scala, cioè SCALE vuoto)
     docker exec -it condominio-web python -m app.utenti invito <id>
     docker exec -it condominio-web python -m app.utenti elenco
 """
@@ -31,6 +32,7 @@ RUOLI = ("condomino", "admin")
 STATI = ("richiesta", "attivo", "sospeso")
 NOME_MIN, NOME_MAX = 3, 80
 INTERNO_MIN, INTERNO_MAX = 1, 20
+SCALA = re.compile(r"^[A-Za-z0-9]{1,10}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")          # secrets.token_urlsafe(32)
 DURATA_INVITO = 48 * 3600
 DURATA_INVITO_CLI = 30 * 60                          # inviti dalla riga di comando: mezz'ora
@@ -54,6 +56,7 @@ class Utente:
     id: int
     maniglia: bytes          # user handle WebAuthn: 32 byte casuali, nessun dato personale
     nome: str
+    scala: str               # "" se il condominio ha una sola scala
     interno: str
     ruolo: str
     stato: str
@@ -90,6 +93,9 @@ CREATE TABLE IF NOT EXISTS sessioni(
     creata INTEGER NOT NULL, ultimo INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
 """)
+        colonne = {r[1] for r in self.db.execute("PRAGMA table_info(utenti)")}
+        if "scala" not in colonne:
+            self.db.execute("ALTER TABLE utenti ADD COLUMN scala TEXT NOT NULL DEFAULT ''")
         try:
             os.chmod(percorso, 0o600)
         except OSError:
@@ -118,7 +124,7 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
     def _utente(r) -> Utente | None:
         return Utente(*r) if r else None
 
-    _CAMPI = "u.id, u.maniglia, u.nome, u.interno, u.ruolo, u.stato"
+    _CAMPI = "u.id, u.maniglia, u.nome, u.scala, u.interno, u.ruolo, u.stato"
 
     def pulisci(self, adesso: int | None = None) -> None:
         t = int(time.time()) if adesso is None else adesso
@@ -130,21 +136,22 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
                            "AND (ultimo <= ? OR creata <= ?)", (ruolo, t - inattiva, t - assoluta))
 
     # ───────────── richieste e utenti ─────────────
-    def richiedi(self, nome: str, interno: str, max_in_attesa: int) -> bool:
+    def richiedi(self, nome: str, scala: str, interno: str, max_in_attesa: int) -> bool:
         """Nuova richiesta d'accesso; False se ce ne sono già troppe in attesa."""
         with self._tx() as db:
             n = db.execute("SELECT COUNT(*) FROM utenti WHERE stato='richiesta'").fetchone()[0]
             if n >= max_in_attesa:
                 return False
-            db.execute("INSERT INTO utenti(maniglia, nome, interno, ruolo, stato, creato) VALUES (?,?,?,?,?,?)",
-                       (secrets.token_bytes(32), nome, interno, "condomino", "richiesta", int(time.time())))
+            db.execute("INSERT INTO utenti(maniglia, nome, scala, interno, ruolo, stato, creato) VALUES (?,?,?,?,?,?,?)",
+                       (secrets.token_bytes(32), nome, scala, interno, "condomino", "richiesta", int(time.time())))
         return True
 
-    def crea(self, nome: str, interno: str, ruolo: str = "condomino") -> int:
+    def crea(self, nome: str, scala: str, interno: str, ruolo: str = "condomino") -> int:
         assert ruolo in RUOLI
         with self._tx() as db:
-            c = db.execute("INSERT INTO utenti(maniglia, nome, interno, ruolo, stato, creato) VALUES (?,?,?,?,?,?)",
-                           (secrets.token_bytes(32), nome, interno, ruolo, "attivo", int(time.time())))
+            c = db.execute("INSERT INTO utenti(maniglia, nome, scala, interno, ruolo, stato, creato) "
+                           "VALUES (?,?,?,?,?,?,?)",
+                           (secrets.token_bytes(32), nome, scala, interno, ruolo, "attivo", int(time.time())))
             return c.lastrowid
 
     def utente(self, id_: int) -> Utente | None:
@@ -156,14 +163,14 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
         t = int(time.time())
         with self._lock:
             righe = self.db.execute(
-                "SELECT u.id, u.nome, u.interno, u.ruolo, u.stato, u.creato, "
+                "SELECT u.id, u.nome, u.interno, u.ruolo, u.stato, u.creato, u.scala, "
                 "(SELECT COUNT(*) FROM passkey p WHERE p.utente=u.id), "
                 "(SELECT MAX(usata) FROM passkey p WHERE p.utente=u.id), "
-                "(SELECT scade FROM inviti i WHERE i.utente=u.id AND i.scade > ?) "
-                "FROM utenti u ORDER BY u.stato <> 'richiesta', u.interno COLLATE NOCASE, u.nome COLLATE NOCASE",
+                "(SELECT scade FROM inviti i WHERE i.utente=u.id AND i.scade > ?) AS invito "
+                "FROM utenti u ORDER BY u.stato <> 'richiesta', u.scala COLLATE NOCASE, u.interno COLLATE NOCASE, u.nome COLLATE NOCASE",
                 (t,)).fetchall()
         return [{"id": r[0], "nome": r[1], "interno": r[2], "ruolo": r[3], "stato": r[4], "creato": r[5],
-                 "passkey": r[6], "ultimo_accesso": r[7], "invito_scade": r[8]} for r in righe]
+                 "scala": r[6], "passkey": r[7], "ultimo_accesso": r[8], "invito_scade": r[9]} for r in righe]
 
     def conta_admin_attivi(self) -> int:
         with self._lock:
@@ -264,7 +271,7 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
             r = self.db.execute(
                 f"SELECT {self._CAMPI}, p.chiave, p.contatore FROM passkey p JOIN utenti u ON u.id=p.utente "
                 "WHERE p.id=? AND u.stato='attivo'", (cred_id,)).fetchone()
-        return (Utente(*r[:6]), r[6], r[7]) if r else None
+        return (Utente(*r[:7]), r[7], r[8]) if r else None
 
     def accedi(self, cred_id: bytes, utente_id: int, contatore: int) -> str | None:
         """Aggiorna il contatore della passkey e crea una sessione nuova."""
@@ -294,7 +301,7 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
                                 "JOIN utenti u ON u.id=s.utente WHERE s.impronta=?", (h,)).fetchone()
             if not r:
                 return None
-            u, creata, ultimo = Utente(*r[:6]), r[6], r[7]
+            u, creata, ultimo = Utente(*r[:7]), r[7], r[8]
             inattiva, assoluta = DURATE_SESSIONE[u.ruolo]
             if u.stato != "attivo" or t - ultimo >= inattiva or t - creata >= assoluta:
                 self.db.execute("DELETE FROM sessioni WHERE impronta=?", (h,))
@@ -318,20 +325,33 @@ def testo_campo(v, minimo: int, massimo: int) -> str | None:
     return t if minimo <= len(t) <= massimo else None
 
 
+def scale_ammesse(testo: str) -> tuple[str, ...]:
+    """Scale del condominio da SCALE="A,B" (vuoto = scala unica, nessun campo)."""
+    scale = tuple(dict.fromkeys(x.strip().upper() for x in testo.split(",") if x.strip()))
+    if any(not SCALA.match(x) for x in scale):
+        raise SystemExit("SCALE non valido: lettere o numeri separati da virgole, es. A,B")
+    return scale
+
+
 def _cli(argv: list[str]) -> int:
     archivio = Archivio(Path(os.environ.get("DB_UTENTI", "/dati/utenti.sqlite")))
     origine = os.environ.get("ORIGINE_PUBBLICA", "").rstrip("/")
-    if len(argv) == 3 and argv[0] == "admin":
-        nome, interno = testo_campo(argv[1], NOME_MIN, NOME_MAX), testo_campo(argv[2], INTERNO_MIN, INTERNO_MAX)
-        if not nome or not interno:
-            print("Nome (3-80 caratteri) e interno (1-20) obbligatori.", file=sys.stderr)
+    scale = scale_ammesse(os.environ.get("SCALE", ""))
+    if argv[:1] == ["admin"] and len(argv) == (4 if scale else 3):
+        nome = testo_campo(argv[1], NOME_MIN, NOME_MAX)
+        scala = argv[2].strip().upper() if scale else ""
+        interno = testo_campo(argv[-1], INTERNO_MIN, INTERNO_MAX)
+        if not nome or not interno or (scale and scala not in scale):
+            print("Servono nome (3-80 caratteri)" + (f", scala ({', '.join(scale)})" if scale else "") +
+                  " e interno (1-20).", file=sys.stderr)
             return 2
-        id_ = archivio.crea(nome, interno, "admin")
+        id_ = archivio.crea(nome, scala, interno, "admin")
     elif len(argv) == 2 and argv[0] == "invito" and argv[1].isdigit():
         id_ = int(argv[1])
     elif argv == ["elenco"]:
         for u in archivio.elenco():
-            print(f'{u["id"]:>4}  {u["ruolo"]:<9} {u["stato"]:<9} passkey={u["passkey"]}  {u["interno"]} · {u["nome"]}')
+            dove = (f'scala {u["scala"]}, ' if u["scala"] else "") + f'int. {u["interno"]}'
+            print(f'{u["id"]:>4}  {u["ruolo"]:<9} {u["stato"]:<9} passkey={u["passkey"]}  {dove} · {u["nome"]}')
         return 0
     else:
         print(__doc__, file=sys.stderr)

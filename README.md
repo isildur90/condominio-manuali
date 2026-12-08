@@ -48,7 +48,7 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
 ## Area condòmini (passkey)
 
 ```
-/entra    ──► «Chiedi l'accesso»: nome e interno (Turnstile, limiti) ──► richiesta in attesa
+/entra    ──► «Chiedi l'accesso»: nome, scala e interno (Turnstile, limiti) ──► richiesta in attesa
 /admin    ──► l'admin di sistema approva chi riconosce ──► link monouso /invito#<codice> (48 ore) + QR
 /invito   ──► il telefono crea la passkey (impronta o volto) ──► sessione
 /entra    ──► «Entra con impronta o volto»: un tocco, niente password né email
@@ -66,7 +66,7 @@ domanda ──► ricerca per pagina (SQLite FTS5, BM25, preferenza per l'italia
   inattività, 12 ore al massimo. Sospendere, eliminare o bloccare i dispositivi chiude subito le sessioni.
 - Telefono nuovo o perso: dall'amministrazione «Blocca i dispositivi» e/o «Nuovo link».
 - **Primo admin di sistema** (o recupero se l'admin di sistema perde il telefono), solo dal server:
-  `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"` stampa un link
+  `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Scala" "Interno"` stampa un link
   valido 30 minuti. `… python -m app.utenti elenco` e `… invito <id>` per gli altri casi.
 - Per proteggere nuove pagine riservate basta `self.utente_di(environ)`: restituisce l'utente
   collegato (attivo) o `None`. I contenuti riservati vanno serviti con `Cache-Control: private, no-store`.
@@ -109,7 +109,7 @@ pubblicati: se una compare, il file viene scartato.
 4. Rete edge dedicata: `docker network create --internal --subnet <EDGE_SUBNET> edge_condominio`,
    collegata al reverse proxy con IP statico `.2` (= `PROXY_FIDATO`).
 5. Per l'area condòmini e `/admin`: `ACCESSO=si`, poi il primo admin di sistema con
-   `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Interno"`.
+   `docker exec -it condominio-web python -m app.utenti admin "Nome Cognome" "Scala" "Interno"`.
    Per le proposte: `PROPOSTE=si`.
 6. `docker compose up -d --build`. Al primo avvio l'analizzatore ricostruisce l'indice da
    `manuali/` + `aggiunti/`, e l'aggiornatore scarica le firme antivirus (alcuni minuti).
