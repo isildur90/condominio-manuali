@@ -192,14 +192,14 @@ class App:
                               {"errore": f"La domanda deve avere fra {DOMANDA_MIN} e {DOMANDA_MAX} caratteri."})
         if self.c.turnstile_segreto and not self._turnstile_ok(token_ts, ip):
             self._registra("turnstile_ko", t0)
-            return self._json(start, "403 Forbidden", {"errore": "Qualcosa non ha funzionato. Ricarica la pagina e riprova."})
+            return self._json(start, "403 Forbidden", {"errore": "Qualcosa non ha funzionato. Ricarichi la pagina e riprovi."})
         if not self.limiti.consenti(ip):
             self._registra("limite_ip", t0)
             return self._json(start, "429 Too Many Requests",
-                              {"errore": "Hai fatto molte domande di seguito. Aspetta qualche minuto e riprova."})
+                              {"errore": "Ha fatto molte domande di seguito. Aspetti qualche minuto e riprovi."})
         if not parole_chiave(domanda):
-            return self._json(start, "200 OK", {"segmenti": [{"testo": "Scrivi una domanda più precisa "
-                              "(per esempio il codice d'errore che vedi sul display).", "fonti": []}], "fonti": []})
+            return self._json(start, "200 OK", {"segmenti": [{"testo": "Scriva una domanda più precisa "
+                              "(per esempio il codice d'errore che vede sul display).", "fonti": []}], "fonti": []})
         pagine = cerca(self.db, domanda, quante=self.c.pagine_per_domanda)
         if not pagine:
             self._registra("nessuna_pagina", t0)
@@ -211,13 +211,13 @@ class App:
         except TettoRaggiunto as e:
             self._registra(f"tetto_{e}", t0)
             return self._json(start, "503 Service Unavailable",
-                              {"errore": "Per oggi sono state fatte troppe domande. Riprova domani."})
+                              {"errore": "Per oggi sono state fatte troppe domande. Riprovi domani."})
         try:
             r = rispondi(self.client, self.c.modello, self.c.sforzo, self.c.max_token, domanda, pagine)
         except anthropic.RateLimitError:
             self.spesa.conferma(giorno, prenotato, 0)
             self._registra("api_429", t0)
-            return self._json(start, "503 Service Unavailable", {"errore": "In questo momento ci sono troppe domande. Riprova fra qualche minuto."})
+            return self._json(start, "503 Service Unavailable", {"errore": "In questo momento ci sono troppe domande. Riprovi fra qualche minuto."})
         except anthropic.APIStatusError as e:
             if 400 <= e.status_code < 500:
                 self.spesa.conferma(giorno, prenotato, 0)  # richiesta respinta: nessun costo
@@ -225,18 +225,18 @@ class App:
             log.error("errore API %s (request_id=%s)", e.status_code, getattr(e, "request_id", None))
             self._registra(f"api_{e.status_code}", t0)
             return self._json(start, "502 Bad Gateway", {"errore": "In questo momento non riesco a rispondere. "
-                              "Riprova fra qualche minuto."})
+                              "Riprovi fra qualche minuto."})
         except anthropic.APIConnectionError:
             # Timeout o rete: esito incerto, la prenotazione resta per prudenza.
             log.error("API non raggiungibile")
             self._registra("api_errore", t0)
-            return self._json(start, "502 Bad Gateway", {"errore": "In questo momento non riesco a rispondere. Riprova fra qualche minuto."})
+            return self._json(start, "502 Bad Gateway", {"errore": "In questo momento non riesco a rispondere. Riprovi fra qualche minuto."})
         costo = self._costo(r.token_in, r.token_out)
         self.spesa.conferma(giorno, prenotato, costo)
         self._registra("rifiutata" if r.rifiutata else "ok", t0, r.token_in, r.token_out, costo)
         if r.rifiutata or not r.segmenti:
             return self._json(start, "200 OK", {"segmenti": [{"testo": "Non posso rispondere a questa domanda: "
-                              "prova a riformularla sulla pompa di calore o sui fancoil di casa.", "fonti": []}], "fonti": []})
+                              "provi a riformularla sulla pompa di calore o sui fancoil di casa.", "fonti": []}], "fonti": []})
         return self._json(start, "200 OK", risposta_pubblica(r))
 
     def _costo(self, token_in: int, token_out: int) -> int:
@@ -296,8 +296,8 @@ class App:
 <link rel="stylesheet" href="/static/stile.css?v={self.versione["/static/stile.css"]}"></head>
 <body><main>
 <h1>Aiuto per riscaldamento, acqua calda e fancoil</h1>
-<p class="intro">Scrivi con parole tue cosa succede. Ti rispondo leggendo i manuali della pompa di
-calore e dei fancoil di casa e ti dico dove l'ho letto.</p>
+<p class="intro">Scriva con parole sue cosa succede. Le rispondo leggendo i manuali della pompa di
+calore e dei fancoil di casa e le dico dove l'ho letto.</p>
 <form id="modulo" autocomplete="off">
 <label for="domanda">Cosa succede?</label>
 <textarea id="domanda" name="domanda" maxlength="{DOMANDA_MAX}" minlength="{DOMANDA_MIN}" rows="3" required
@@ -306,19 +306,19 @@ calore e dei fancoil di casa e ti dico dove l'ho letto.</p>
 <button type="submit" class="principale">Chiedi</button>
 </form>
 <div id="risposta" aria-live="polite"></div>
-<section class="esempi"><h2>Oppure tocca un esempio</h2><ul>{esempi}</ul></section>
-<p class="avviso">Se senti odore di bruciato, vedi fumo o acqua che esce in quantità: <strong>spegni
-l'apparecchio dall'interruttore e chiama un tecnico</strong>. Non aprire l'apparecchio.</p>
+<section class="esempi"><h2>Oppure tocchi un esempio</h2><ul>{esempi}</ul></section>
+<p class="avviso">Se sente odore di bruciato, vede fumo o acqua che esce in quantità: <strong>spenga
+l'apparecchio dall'interruttore e chiami un tecnico</strong>. Non apra l'apparecchio.</p>
 <details class="manuali"><summary>Tutti i manuali (per chi vuole approfondire)</summary>
 {"".join(elenco)}
 </details>
 <footer>
 <p><strong>Privacy.</strong> La domanda e le pagine di manuale pertinenti vengono inviate ad Anthropic
-(il fornitore dell'intelligenza artificiale) per preparare la risposta: non scrivere nomi, numeri di
+(il fornitore dell'intelligenza artificiale) per preparare la risposta: non scriva nomi, numeri di
 telefono o altri dati personali. Il servizio non conserva le domande né l'indirizzo IP.</p>
 <p>Software libero (licenza AGPL-3.0): <a href="{e(CODICE_SORGENTE)}" rel="noopener">codice sorgente</a>.</p>
-<p>Le risposte sono preparate automaticamente e possono contenere errori: in caso di dubbio controlla
-la pagina del manuale indicata o chiedi a un tecnico. I manuali sono del costruttore (Olimpia
+<p>Le risposte sono preparate automaticamente e possono contenere errori: in caso di dubbio controlli
+la pagina del manuale indicata o chieda a un tecnico. I manuali sono del costruttore (Olimpia
 Splendid) e sono condivisi per uso dei condomini.</p>
 </footer>
 </main><script src="/static/app.js?v={self.versione["/static/app.js"]}"></script></body></html>"""

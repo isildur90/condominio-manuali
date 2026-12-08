@@ -75,13 +75,13 @@
         if (window.turnstile) token = window.turnstile.getResponse() || "";
         if (!token && stato.tocco && !avvisato) {
           avvisato = true;
-          uscita.replaceChildren(el("p", "Tocca la casella qui sopra per confermare che non sei un robot: poi la domanda parte da sola.", "avviso-tocco"));
+          uscita.replaceChildren(el("p", "Tocchi la casella qui sopra per confermare che non è un robot: poi la domanda parte da sola.", "avviso-tocco"));
           widget.scrollIntoView({ behavior: "smooth", block: "center" });
         }
         if (!token) await new Promise(function (ok) { setTimeout(ok, 500); });
       }
       if (!token) {
-        mostra({ errore: "La verifica anti-robot non è riuscita. Ricarica la pagina e riprova." });
+        mostra({ errore: "La verifica anti-robot non è riuscita. Ricarichi la pagina e riprovi." });
         bottone.disabled = false;
         return;
       }
@@ -98,7 +98,7 @@
       try { dati = await r.json(); } catch (_) { dati = { errore: "Risposta non valida dal server." }; }
       mostra(dati);
     } catch (_) {
-      mostra({ errore: "Connessione non riuscita. Controlla internet e riprova." });
+      mostra({ errore: "Connessione non riuscita. Controlli internet e riprovi." });
     } finally {
       bottone.disabled = false;
       stato.errore = false;
