@@ -8,6 +8,8 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
+from .utenti import scale_ammesse
+
 
 def _env(nome: str, predefinito: str | None = None) -> str:
     v = os.environ.get(nome, predefinito)
@@ -62,6 +64,7 @@ class Config:
     db_utenti: Path
     rp_id: str                      # dominio delle passkey = hostname di ORIGINE_PUBBLICA
     richieste_in_attesa: int
+    scale: tuple[str, ...]          # scale del condominio (SCALE="A,B"); vuoto = scala unica
 
 
 def carica() -> Config:
@@ -124,4 +127,5 @@ def carica() -> Config:
         db_utenti=Path(_env("DB_UTENTI", "/dati/utenti.sqlite")),
         rp_id=rp_id,
         richieste_in_attesa=int(_env("RICHIESTE_IN_ATTESA", "30")),
+        scale=scale_ammesse(os.environ.get("SCALE", "")),
     )

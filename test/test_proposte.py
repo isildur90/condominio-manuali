@@ -42,9 +42,9 @@ class TestProposte(unittest.TestCase):
         self.patch_env.start()
         self.app = web.App(config.carica(), "chiave-finta-di-test")
         u = self.app.utenti
-        id_ = u.crea("Amministratore", "A1", "admin")
+        id_ = u.crea("Amministratore", "A", "A1", "admin")
         self.sessione = u.registra_passkey(u.invita(id_), id_, b"passkey-di-prova", b"chiave", 0)
-        c = u.crea("Condomino", "B2")
+        c = u.crea("Condomino", "A", "B2")
         self.sessione_condomino = u.registra_passkey(u.invita(c), c, b"altra-passkey", b"chiave", 0)
 
     def tearDown(self):

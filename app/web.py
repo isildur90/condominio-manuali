@@ -380,7 +380,7 @@ class App(Proposte, Accesso):
                         "quarantena fino al controllo (al massimo 30 giorni), il file originale viene "
                         "cancellato dopo la pulizia e quelli non approvati vengono eliminati."
                         if self.c.proposte else "")
-            accesso = (" Chi chiede l'accesso all'area dei condomini indica nome e interno: li vede solo "
+            accesso = (" Chi chiede l'accesso all'area dei condomini indica nome, scala e interno: li vede solo "
                        "l'admin di sistema del sito, per riconoscerlo; le richieste non approvate vengono cancellate dopo "
                        "30 giorni. Dopo l'accesso il sito usa un solo cookie tecnico di sessione. La passkey "
                        "(impronta o volto) resta sul telefono: al sito arriva solo una chiave pubblica."
@@ -499,13 +499,21 @@ alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
 <form id="nuovo" autocomplete="off" novalidate>
 <div class="campo"><label for="nuovo-nome">Nome e cognome</label>
 <input type="text" id="nuovo-nome" maxlength="{NOME_MAX}" required></div>
+{self._scelta_scala("nuovo-scala")}
 <div class="campo"><label for="nuovo-interno">Interno</label>
-<input type="text" id="nuovo-interno" maxlength="{INTERNO_MAX}" required></div>
+<input type="text" id="nuovo-interno" maxlength="{INTERNO_MAX}" required inputmode="text"></div>
 <button type="submit" class="principale">Crea il link di accesso</button>
 </form></details>
 </section>
 {proposte}"""
         return self._cornice("Admin di sistema", corpo, "/static/admin.js", piede=False)
+
+    def _scelta_scala(self, id_: str) -> str:
+        if not self.c.scale:
+            return ""
+        opzioni = "".join(f'<option value="{html.escape(x)}">Scala {html.escape(x)}</option>' for x in self.c.scale)
+        return (f'<div class="campo"><label for="{id_}">Scala</label>'
+                f'<select id="{id_}" name="scala" required><option value="">Scelga…</option>{opzioni}</select></div>')
 
     def _pagina_entra(self) -> str:
         corpo = f"""<section class="eroe">
@@ -534,9 +542,10 @@ alla persona (per esempio su WhatsApp) o le faccia inquadrare il QR.</p>
 <form id="richiesta" autocomplete="off" novalidate>
 <div class="campo"><label for="nome">Nome e cognome</label>
 <input type="text" id="nome" name="nome" maxlength="{NOME_MAX}" required autocomplete="name"></div>
+{self._scelta_scala("scala")}
 <div class="campo"><label for="interno">Interno</label>
 <input type="text" id="interno" name="interno" maxlength="{INTERNO_MAX}" required
- placeholder="Per esempio: scala B, interno 4"></div>
+ placeholder="Per esempio: 4"></div>
 {self._widget("richiesta")}
 <button type="submit" class="principale">Chiedi l'accesso</button>
 </form>

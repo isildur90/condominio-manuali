@@ -1,7 +1,7 @@
 """Accesso dei condòmini con passkey (WebAuthn): impronta o volto, niente password né email.
 
 Flusso:
-1. il condòmino chiede l'accesso da /entra (nome e interno, Turnstile);
+1. il condòmino chiede l'accesso da /entra (nome, scala e interno, Turnstile);
 2. l'admin di sistema approva da /admin e ottiene un link monouso (48 ore) da mandargli o da
    fargli inquadrare col QR;
 3. il link /invito#<token> (token nel frammento: non arriva nei log né nel Referer) crea la passkey;
@@ -146,6 +146,12 @@ class Accesso:
         # Niente nomi, id, token o IP nei log.
         log.info(json.dumps({"evento": "accesso", "esito": esito}))
 
+    def _scala(self, v) -> str | None:
+        """Scala scelta dall'elenco del condominio; "" se c'è una sola scala; None se non valida."""
+        if not self.c.scale:
+            return ""
+        return v if isinstance(v, str) and v in self.c.scale else None
+
     # ───────────── rotte ─────────────
     def _rotte_accesso(self, environ, start, metodo: str, percorso: str):
         """Risposta per le rotte dell'accesso, o None se il percorso non è suo."""
@@ -160,7 +166,8 @@ class Accesso:
                 return self._405(start, "GET")
             u = self.utente_di(environ)
             return self._json(start, "200 OK", {"utente": None if u is None else
-                                                {"nome": u.nome, "interno": u.interno, "ruolo": u.ruolo}})
+                                                {"nome": u.nome, "scala": u.scala, "interno": u.interno,
+                                                 "ruolo": u.ruolo}})
         azioni = {"/api/esci": self._esci, "/api/richiesta": self._richiesta,
                   "/api/passkey/registra/inizio": self._registra_inizio,
                   "/api/passkey/registra/fine": self._registra_fine,
@@ -194,15 +201,18 @@ class Accesso:
             return self._errore(start, "400 Bad Request", "Richiesta non valida.")
         if not nome:
             return self._errore(start, "400 Bad Request", "Scriva nome e cognome.")
+        scala = self._scala(dati.get("scala"))
+        if scala is None:
+            return self._errore(start, "400 Bad Request", "Scelga la scala.")
         if not interno:
-            return self._errore(start, "400 Bad Request", "Scriva l'interno (per esempio: scala B, interno 4).")
+            return self._errore(start, "400 Bad Request", "Scriva il numero dell'interno.")
         if self.c.turnstile_segreto and not self._turnstile_ok(token, ip, "richiesta"):
             self._evento("richiesta_turnstile_ko")
             return self._errore(start, "403 Forbidden", "Qualcosa non ha funzionato. Ricarichi la pagina e riprovi.")
         if not self.limiti_richieste.consenti(ip):
             self._evento("richiesta_limite_ip")
             return self._errore(start, "429 Too Many Requests", "Ha già inviato una richiesta. Riprovi domani.")
-        if not self.utenti.richiedi(nome, interno, self.c.richieste_in_attesa):
+        if not self.utenti.richiedi(nome, scala, interno, self.c.richieste_in_attesa):
             self._evento("richieste_piene")
             return self._errore(start, "503 Service Unavailable",
                                 "Ci sono già molte richieste da controllare. Riprovi fra qualche giorno.")
@@ -237,7 +247,7 @@ class Accesso:
         id_sfida, sfida = nuova
         opzioni = generate_registration_options(
             rp_id=self.rp_id, rp_name=NOME_SITO, user_id=u.maniglia,
-            user_name=f"{u.nome} ({u.interno})", user_display_name=u.nome, challenge=sfida, timeout=TIMEOUT_MS,
+            user_name=f"{u.nome} ({dove(u)})", user_display_name=u.nome, challenge=sfida, timeout=TIMEOUT_MS,
             authenticator_selection=AuthenticatorSelectionCriteria(
                 resident_key=ResidentKeyRequirement.REQUIRED,
                 user_verification=UserVerificationRequirement.REQUIRED),
@@ -341,9 +351,10 @@ class Accesso:
         if azione == "nuovo":
             nome = testo_campo(dati.get("nome"), NOME_MIN, NOME_MAX)
             interno = testo_campo(dati.get("interno"), INTERNO_MIN, INTERNO_MAX)
-            if not nome or not interno:
-                return self._errore(start, "400 Bad Request", "Servono nome (almeno 3 lettere) e interno.")
-            id_ = self.utenti.crea(nome, interno)
+            scala = self._scala(dati.get("scala"))
+            if not nome or not interno or scala is None:
+                return self._errore(start, "400 Bad Request", "Servono nome (almeno 3 lettere), scala e interno.")
+            id_ = self.utenti.crea(nome, scala, interno)
             azione = "invito"
         elif not isinstance(id_, int) or isinstance(id_, bool) or not isinstance(azione, str):
             return self._errore(start, "400 Bad Request", "Richiesta non valida.")
@@ -386,6 +397,10 @@ class Accesso:
     @staticmethod
     def _evento_admin(azione: str):
         log.info(json.dumps({"evento": "admin_utenti", "azione": azione}))
+
+
+def dove(u: Utente) -> str:
+    return (f"scala {u.scala}, " if u.scala else "") + f"int. {u.interno}"
 
 
 def qr_righe(testo: str) -> list[str]:

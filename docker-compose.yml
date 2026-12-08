@@ -51,6 +51,7 @@ services:
       QUARANTENA_MAX_MB: "${QUARANTENA_MAX_MB:-600}"
       ACCESSO: "${ACCESSO:-no}"
       RICHIESTE_IN_ATTESA: "${RICHIESTE_IN_ATTESA:-30}"
+      SCALE: "${SCALE:-}"
     volumes:
       - ./manuali:/manuali:ro
       - ./aggiunti:/aggiunti:ro

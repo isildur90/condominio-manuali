@@ -86,7 +86,7 @@ class TestAccesso(unittest.TestCase):
         env = {"ORIGINE_PUBBLICA": ORIGINE, "TURNSTILE": "no", "SVILUPPO": "1",
                "CARTELLA_MANUALI": str(RADICE / "manuali"), "INDICE": str(RADICE / "indice" / "indice.sqlite"),
                "DB_USO": str(t / "uso.sqlite"), "DB_UTENTI": str(t / "utenti.sqlite"),
-               "PROXY_FIDATO": "172.48.0.2", "ACCESSO": "si", "RICHIESTE_IN_ATTESA": "3"}
+               "PROXY_FIDATO": "172.48.0.2", "ACCESSO": "si", "RICHIESTE_IN_ATTESA": "3", "SCALE": "A,B"}
         self.patch_env = mock.patch.dict(os.environ, env, clear=False)
         self.patch_env.start()
         self.app = web.App(config.carica(), "chiave-finta-di-test")
@@ -128,7 +128,7 @@ class TestAccesso(unittest.TestCase):
         return self.post("/api/passkey/entra/fine", {"sfida": d["sfida"], "credenziale": aut.firma(d["opzioni"], **kw)})
 
     def admin_con_passkey(self):
-        id_ = self.u.crea("Amministratore Prova", "A1", "admin")
+        id_ = self.u.crea("Amministratore Prova", "A", "A1", "admin")
         aut, s, h, _, _ = self.registra(self.u.invita(id_))
         self.assertEqual(s, "200 OK")
         return id_, aut, self.cookie(h)
@@ -136,14 +136,14 @@ class TestAccesso(unittest.TestCase):
     # ───────────── test ─────────────
     def test_percorso_completo(self):
         # richiesta dal sito
-        s, _, d = self.post("/api/richiesta", {"nome": "Maria  Rossi", "interno": "Scala B, int. 4"})
+        s, _, d = self.post("/api/richiesta", {"nome": "Maria  Rossi", "scala": "B", "interno": "4"})
         self.assertEqual(s, "200 OK", d)
         # l'amministratore entra e approva: riceve link e QR
         _, _, adm = self.admin_con_passkey()
         s, _, b = self.get("/admin/api/utenti", adm)
         self.assertEqual(s, "200 OK")
         richiesta = [x for x in json.loads(b)["utenti"] if x["stato"] == "richiesta"][0]
-        self.assertEqual((richiesta["nome"], richiesta["interno"]), ("Maria Rossi", "Scala B, int. 4"))
+        self.assertEqual((richiesta["nome"], richiesta["scala"], richiesta["interno"]), ("Maria Rossi", "B", "4"))
         s, _, d = self.post("/admin/api/utente", {"id": richiesta["id"], "azione": "approva"}, adm)
         self.assertEqual(s, "200 OK", d)
         self.assertTrue(d["link"].startswith(ORIGINE + "/invito#"))
@@ -159,7 +159,7 @@ class TestAccesso(unittest.TestCase):
         self.assertEqual({p["alg"] for p in o["pubKeyCredParams"]}, {-7, -8})
         sess = self.cookie(h)
         s, _, b = self.get("/api/io", sess)
-        self.assertEqual(json.loads(b)["utente"], {"nome": "Maria Rossi", "interno": "Scala B, int. 4",
+        self.assertEqual(json.loads(b)["utente"], {"nome": "Maria Rossi", "scala": "B", "interno": "4",
                                                    "ruolo": "condomino"})
         # l'invito vale una volta sola
         s, _, _ = self.post("/api/passkey/registra/inizio", {"invito": token})
@@ -180,7 +180,7 @@ class TestAccesso(unittest.TestCase):
         self.assertNotIn(sess.encode(), grezzo)
 
     def test_registrazione_rifiutata(self):
-        id_ = self.u.crea("Luca Bianchi", "C3")
+        id_ = self.u.crea("Luca Bianchi", "A", "C3")
         token = self.u.invita(id_)
         # senza verifica dell'utente (impronta/volto): rifiutata, e l'invito resta valido
         _, s, _, _, _ = self.registra(token, uv=False)
@@ -199,7 +199,7 @@ class TestAccesso(unittest.TestCase):
         self.assertEqual(self.post("/api/passkey/registra/fine", {"sfida": d["sfida"], "credenziale": cred})[0],
                          "400 Bad Request")
         # invito scaduto
-        id2 = self.u.crea("Anna Verdi", "D1")
+        id2 = self.u.crea("Anna Verdi", "A", "D1")
         scaduto = self.u.invita(id2, durata=-1)
         self.assertEqual(self.post("/api/passkey/registra/inizio", {"invito": scaduto})[0], "404 Not Found")
         self.assertEqual(self.post("/api/passkey/registra/inizio", {"invito": "x" * 43})[0], "404 Not Found")
@@ -207,7 +207,7 @@ class TestAccesso(unittest.TestCase):
                                    origine="https://altro.example")[0], "403 Forbidden")
 
     def test_accesso_rifiutato(self):
-        id_ = self.u.crea("Paolo Neri", "E2")
+        id_ = self.u.crea("Paolo Neri", "A", "E2")
         aut, s, _, _, _ = self.registra(self.u.invita(id_))
         self.assertEqual(s, "200 OK")
         # niente impronta/volto
@@ -244,7 +244,7 @@ class TestAccesso(unittest.TestCase):
         for azione in ("sospendi", "elimina", "condomino", "togli_passkey"):
             self.assertEqual(self.post("/admin/api/utente", {"id": io, "azione": azione}, adm)[0], "409 Conflict")
         # nuovo condòmino senza richiesta, poi telefono perso
-        s, _, d = self.post("/admin/api/utente", {"azione": "nuovo", "nome": "Gino Gialli", "interno": "F5"}, adm)
+        s, _, d = self.post("/admin/api/utente", {"azione": "nuovo", "nome": "Gino Gialli", "scala": "A", "interno": "5"}, adm)
         self.assertEqual(s, "200 OK", d)
         gino = [x for x in self.u.elenco() if x["nome"] == "Gino Gialli"][0]["id"]
         aut, s, h, _, _ = self.registra(d["link"].split("#", 1)[1])
@@ -262,7 +262,7 @@ class TestAccesso(unittest.TestCase):
 
     def test_inviti_annullati(self):
         io, _, adm = self.admin_con_passkey()
-        id_ = self.u.crea("Sara Blu", "G1")
+        id_ = self.u.crea("Sara Blu", "A", "G1")
         # telefono perso: il link non ancora usato non deve più funzionare
         token = self.u.invita(id_)
         self.assertEqual(self.post("/admin/api/utente", {"id": id_, "azione": "togli_passkey"}, adm)[0], "200 OK")
@@ -288,13 +288,15 @@ class TestAccesso(unittest.TestCase):
             self.assertEqual(chiama(self.app, "GET", "/admin/api/utenti", b"", auto)[0], "403 Forbidden")
 
     def test_richieste_limitate(self):
-        self.assertEqual(self.post("/api/richiesta", {"nome": "x", "interno": "1"})[0], "400 Bad Request")
-        self.assertEqual(self.post("/api/richiesta", {"nome": "Mario Rossi", "interno": ""})[0], "400 Bad Request")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "x", "scala": "A", "interno": "1"})[0], "400 Bad Request")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "Mario Rossi", "scala": "A", "interno": ""})[0], "400 Bad Request")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "Mario Rossi", "scala": "Z", "interno": "1"})[0], "400 Bad Request")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "Mario Rossi", "interno": "1"})[0], "400 Bad Request")
         for i in range(2):
-            self.assertEqual(self.post("/api/richiesta", {"nome": f"Persona {i}", "interno": "1"})[0], "200 OK")
-        self.assertEqual(self.post("/api/richiesta", {"nome": "Persona 3", "interno": "1"})[0], "429 Too Many Requests")
-        self.assertEqual(self.post("/api/richiesta", {"nome": "Persona 4", "interno": "1"}, ip="203.0.113.8")[0], "200 OK")
-        self.assertEqual(self.post("/api/richiesta", {"nome": "Persona 5", "interno": "1"}, ip="203.0.113.9")[0],
+            self.assertEqual(self.post("/api/richiesta", {"nome": f"Persona {i}", "scala": "B", "interno": "1"})[0], "200 OK")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "Persona 3", "scala": "A", "interno": "1"})[0], "429 Too Many Requests")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "Persona 4", "scala": "A", "interno": "1"}, ip="203.0.113.8")[0], "200 OK")
+        self.assertEqual(self.post("/api/richiesta", {"nome": "Persona 5", "scala": "A", "interno": "1"}, ip="203.0.113.9")[0],
                          "503 Service Unavailable")      # 3 in attesa
 
     def test_pagine(self):
@@ -303,6 +305,24 @@ class TestAccesso(unittest.TestCase):
             self.assertEqual(s, "200 OK")
             self.assertIn("default-src 'none'", h["Content-Security-Policy"])
         self.assertIn(b'href="/entra"', self.get("/")[2])
+
+    def test_database_vecchio_senza_scala(self):
+        import sqlite3
+        from app.utenti import Archivio
+        p = Path(self.tmp.name, "vecchio.sqlite")
+        db = sqlite3.connect(p)
+        db.execute("CREATE TABLE utenti(id INTEGER PRIMARY KEY, maniglia BLOB NOT NULL UNIQUE, nome TEXT NOT NULL, "
+                   "interno TEXT NOT NULL, ruolo TEXT NOT NULL, stato TEXT NOT NULL, creato INTEGER NOT NULL)")
+        db.execute("INSERT INTO utenti VALUES (1, ?, 'Vecchio', '3', 'admin', 'attivo', 0)", (secrets.token_bytes(32),))
+        db.commit()
+        db.close()
+        a = Archivio(p)
+        self.assertEqual((a.utente(1).scala, a.utente(1).interno), ("", "3"))
+
+    def test_pagina_con_scale(self):
+        b = self.get("/entra")[2]
+        self.assertIn(b'<option value="A">Scala A</option>', b)
+        self.assertIn(b'<option value="B">Scala B</option>', b)
 
     def test_spento(self):
         with mock.patch.dict(os.environ, {"ACCESSO": "no"}):
