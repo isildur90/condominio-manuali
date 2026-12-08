@@ -69,7 +69,8 @@ class App:
         self.c = c
         self.db = apri(c.indice)
         self.documenti = self.db.execute(
-            "SELECT id, titolo, gruppo, pagine, byte, ai FROM documenti ORDER BY gruppo, ai DESC, titolo").fetchall()
+            "SELECT id, titolo, gruppo, pagine, byte, ai FROM documenti AS d "  # ordine del catalogo.toml
+            "ORDER BY (SELECT MIN(rowid) FROM documenti WHERE gruppo = d.gruppo), d.rowid").fetchall()
         self.ids = {r[0] for r in self.documenti}
         for d in self.ids:
             if not (c.cartella_manuali / f"{d}.pdf").is_file():
