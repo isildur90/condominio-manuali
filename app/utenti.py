@@ -179,9 +179,10 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
                 assert ruolo in RUOLI
                 c = db.execute("UPDATE utenti SET ruolo=? WHERE id=? AND stato<>'richiesta'", (ruolo, id_))
             if c.rowcount:
+                # sessioni chiuse e inviti non usati annullati: un link mandato a un condòmino non
+                # deve diventare un link da amministratore, né restare valido per un sospeso
                 db.execute("DELETE FROM sessioni WHERE utente=?", (id_,))
-                if stato == "sospeso":
-                    db.execute("DELETE FROM inviti WHERE utente=?", (id_,))
+                db.execute("DELETE FROM inviti WHERE utente=?", (id_,))
             return c.rowcount == 1
 
     def approva(self, id_: int) -> bool:
@@ -195,19 +196,25 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
             return db.execute("DELETE FROM utenti WHERE id=?", (id_,)).rowcount == 1
 
     def togli_passkey(self, id_: int) -> int:
-        """Revoca tutte le passkey dell'utente (telefono perso) e chiude le sue sessioni."""
+        """Revoca tutte le passkey dell'utente (telefono perso), chiude le sue sessioni e annulla
+        l'eventuale link non usato (potrebbe essere nei messaggi del telefono perso)."""
         with self._tx() as db:
             n = db.execute("DELETE FROM passkey WHERE utente=?", (id_,)).rowcount
             db.execute("DELETE FROM sessioni WHERE utente=?", (id_,))
+            db.execute("DELETE FROM inviti WHERE utente=?", (id_,))
             return n
 
     # ───────────── inviti ─────────────
-    def invita(self, id_: int, durata: int = DURATA_INVITO) -> str | None:
-        """Nuovo invito monouso per un utente attivo (sostituisce quello precedente)."""
+    def invita(self, id_: int, durata: int | None = None) -> str | None:
+        """Nuovo invito monouso per un utente attivo (sostituisce quello precedente).
+        Durata predefinita: 48 ore per i condòmini, 30 minuti per gli amministratori."""
         token = nuovo_token()
         with self._tx() as db:
-            if not db.execute("SELECT 1 FROM utenti WHERE id=? AND stato='attivo'", (id_,)).fetchone():
+            r = db.execute("SELECT ruolo FROM utenti WHERE id=? AND stato='attivo'", (id_,)).fetchone()
+            if not r:
                 return None
+            if durata is None:
+                durata = DURATA_INVITO_CLI if r[0] == "admin" else DURATA_INVITO
             db.execute("INSERT INTO inviti(impronta, utente, scade) VALUES (?,?,?) "
                        "ON CONFLICT(utente) DO UPDATE SET impronta=excluded.impronta, scade=excluded.scade",
                        (impronta(token), id_, int(time.time()) + durata))
@@ -274,8 +281,10 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
         return sessione
 
     # ───────────── sessioni ─────────────
-    def sessione(self, token: str) -> Utente | None:
-        """Utente della sessione se valida; altrimenti None (e la sessione scaduta viene cancellata)."""
+    def sessione(self, token: str, attivita: bool = True) -> Utente | None:
+        """Utente della sessione se valida; altrimenti None (e la sessione scaduta viene cancellata).
+        attivita=False: controllo automatico della pagina (aggiornamento periodico), che non conta come
+        attività e quindi non rinvia la scadenza per inattività."""
         if not TOKEN.match(token or ""):
             return None
         t = int(time.time())
@@ -290,7 +299,7 @@ CREATE INDEX IF NOT EXISTS sessioni_utente ON sessioni(utente);
             if u.stato != "attivo" or t - ultimo >= inattiva or t - creata >= assoluta:
                 self.db.execute("DELETE FROM sessioni WHERE impronta=?", (h,))
                 return None
-            if t - ultimo >= AGGIORNA_ULTIMO:
+            if attivita and t - ultimo >= AGGIORNA_ULTIMO:
                 self.db.execute("UPDATE sessioni SET ultimo=? WHERE impronta=?", (t, h))
             return u
 
@@ -327,7 +336,7 @@ def _cli(argv: list[str]) -> int:
     else:
         print(__doc__, file=sys.stderr)
         return 2
-    token = archivio.invita(id_, DURATA_INVITO_CLI)
+    token = archivio.invita(id_, DURATA_INVITO_CLI)   # dalla riga di comando sempre 30 minuti
     if token is None:
         print("Utente inesistente o non attivo.", file=sys.stderr)
         return 1

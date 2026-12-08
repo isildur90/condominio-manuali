@@ -177,7 +177,10 @@
 
   async function carica() {
     try {
-      const r = await fetch("/admin/api/stato", { credentials: "same-origin" });
+      // l'aggiornamento automatico non conta come attività (la sessione da amministratore scade
+      // comunque dopo 30 minuti senza azioni)
+      const r = await fetch("/admin/api/stato", { credentials: "same-origin", headers: { "X-Aggiornamento": "auto" } });
+      if (r.status === 403) { location.href = "/entra"; return; }
       if (!r.ok) throw new Error(String(r.status));
       disegna(await r.json());
     } catch (_) {
@@ -262,7 +265,8 @@
     fin.setAttribute("role", "dialog");
     fin.setAttribute("aria-label", "Link di accesso per " + nome);
     fin.append(el("h3", "Link di accesso per " + nome));
-    fin.append(el("p", "Vale 48 ore e una sola volta. Lo mandi solo a questa persona: chi lo apre per primo crea l'accesso.", "nota"));
+    fin.append(el("p", (d.breve ? "Vale 30 minuti (link da amministratore)" : "Vale 48 ore") +
+      " e una sola volta. Lo mandi solo a questa persona: chi lo apre per primo crea l'accesso.", "nota"));
     fin.append(qr(d.qr));
     const campo = el("input");
     campo.type = "text";

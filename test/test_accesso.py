@@ -260,6 +260,33 @@ class TestAccesso(unittest.TestCase):
         self.assertEqual(self.post("/admin/api/utente", {"id": gino, "azione": "elimina"}, adm)[0], "200 OK")
         self.assertEqual(self.u.elenco()[-1]["id"], io)
 
+    def test_inviti_annullati(self):
+        io, _, adm = self.admin_con_passkey()
+        id_ = self.u.crea("Sara Blu", "G1")
+        # telefono perso: il link non ancora usato non deve più funzionare
+        token = self.u.invita(id_)
+        self.assertEqual(self.post("/admin/api/utente", {"id": id_, "azione": "togli_passkey"}, adm)[0], "200 OK")
+        self.assertEqual(self.post("/api/passkey/registra/inizio", {"invito": token})[0], "404 Not Found")
+        # un link da condòmino non diventa un link da amministratore
+        token = self.u.invita(id_)
+        self.assertEqual(self.post("/admin/api/utente", {"id": id_, "azione": "admin"}, adm)[0], "200 OK")
+        self.assertEqual(self.post("/api/passkey/registra/inizio", {"invito": token})[0], "404 Not Found")
+        # i link da amministratore valgono 30 minuti
+        s, _, d = self.post("/admin/api/utente", {"id": id_, "azione": "invito"}, adm)
+        self.assertTrue(d["breve"])
+        scade = [x for x in self.u.elenco() if x["id"] == id_][0]["invito_scade"]
+        self.assertLessEqual(scade - time.time(), 30 * 60 + 5)
+
+    def test_aggiornamento_automatico_non_e_attivita(self):
+        _, _, adm = self.admin_con_passkey()
+        auto = {"HTTP_COOKIE": f"__Host-sessione={adm}", "HTTP_X_AGGIORNAMENTO": "auto"}
+        t0 = time.time()
+        for minuti in (10, 20, 29):
+            with mock.patch("app.utenti.time.time", return_value=t0 + minuti * 60):
+                self.assertEqual(chiama(self.app, "GET", "/admin/api/utenti", b"", auto)[0], "200 OK")
+        with mock.patch("app.utenti.time.time", return_value=t0 + 31 * 60):
+            self.assertEqual(chiama(self.app, "GET", "/admin/api/utenti", b"", auto)[0], "403 Forbidden")
+
     def test_richieste_limitate(self):
         self.assertEqual(self.post("/api/richiesta", {"nome": "x", "interno": "1"})[0], "400 Bad Request")
         self.assertEqual(self.post("/api/richiesta", {"nome": "Mario Rossi", "interno": ""})[0], "400 Bad Request")

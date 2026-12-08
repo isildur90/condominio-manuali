@@ -94,7 +94,8 @@ class Accesso:
     def utente_di(self, environ) -> Utente | None:
         """Utente collegato (attivo, sessione valida) o None. Unico punto di controllo per le aree riservate."""
         if "condominio.utente" not in environ:
-            environ["condominio.utente"] = self.utenti.sessione(self._cookie(environ))
+            automatico = environ.get("HTTP_X_AGGIORNAMENTO") == "auto"
+            environ["condominio.utente"] = self.utenti.sessione(self._cookie(environ), attivita=not automatico)
         return environ["condominio.utente"]
 
     def _imposta_cookie(self, token: str, ruolo: str) -> tuple[str, str]:
@@ -362,7 +363,8 @@ class Accesso:
                 return self._errore(start, "409 Conflict", "Il condòmino non è attivo.")
             self._evento_admin("invito")
             link = f"{self.c.origine}/invito#{token}"
-            return self._json(start, "200 OK", {"ok": True, "link": link, "qr": qr_righe(link)})
+            return self._json(start, "200 OK", {"ok": True, "link": link, "qr": qr_righe(link),
+                                                "breve": u.ruolo == "admin"})
         if azione == "rifiuta":
             ok = u.stato == "richiesta" and self.utenti.elimina(u.id)
         elif azione == "elimina":

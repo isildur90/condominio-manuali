@@ -70,6 +70,8 @@ svg { flex: none; }
   padding-right: max(var(--spazio), env(safe-area-inset-right));
 }
 
+[hidden] { display: none !important; }
+
 /* ───────── testata ───────── */
 .testata { background: var(--superficie); border-bottom: 1px solid var(--bordo); }
 .testata-riga { display: flex; align-items: center; gap: .65rem; min-height: 3.5rem; }
