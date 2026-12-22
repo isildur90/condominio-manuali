@@ -3,5 +3,5 @@
 anthropic>=2.18,<3
 gunicorn>=27,<28
 # Accesso dei condòmini con passkey (WebAuthn) e QR dei link d'invito (puro Python, nessuna dipendenza)
-webauthn>=3.0.1,<4
+webauthn>=3.1.0,<4
 segno>=1.6,<2
